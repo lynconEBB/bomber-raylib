@@ -2,6 +2,7 @@
 
 #include <stdio.h>
 
+#include "grid.h"
 #include "raylib.h"
 
 #define DEBUG_DRAW_SPAWNS 1
@@ -115,6 +116,14 @@ TileType tilemap_get(const Tilemap *tilemap, GridPos pos)
 bool tilemap_is_solid(const Tilemap *tilemap, GridPos pos)
 {
     return tilemap_get(tilemap, pos) != TILE_FLOOR;
+}
+
+bool tilemap_is_circle_colliding_cell(const Tilemap* tilemap, Vector2 pos, float radius, GridPos cell) 
+{
+    if (!tilemap_is_solid(tilemap, cell))
+        return false;
+
+    return CheckCollisionCircleRec(pos, radius, grid_cell_to_rec(cell));
 }
 
 static const Color TILE_COLOR[TILE_MAX] = {

@@ -11,7 +11,8 @@
 #define ASPECT_WIDTH 16.0f
 #define ASPECT_HEIGHT 9.0f
 
-#define TICK_PERIOD_SECONDS (1.0 / SCENE_TICKS_PER_SECOND)
+#define TICKS_PER_SECOND 60
+#define TICK_PERIOD_SECONDS (1.0 / TICKS_PER_SECOND)
 // On a machine too slow to keep up, the game runs in slow motion instead of falling further behind every frame.
 #define MAX_TICKS_PER_FRAME 5
 

@@ -4,6 +4,7 @@
 #include <stdint.h>
 
 #include "grid.h"
+#include "raylib.h"
 
 #define TILEMAP_MAX_SPAWNS 8
 
@@ -33,3 +34,5 @@ TileType tilemap_get(const Tilemap *tilemap, GridPos pos);
 bool tilemap_is_solid(const Tilemap *tilemap, GridPos pos);
 
 void tilemap_draw(const Tilemap *tilemap);
+
+bool tilemap_is_circle_colliding_cell(const Tilemap* tilemap, Vector2 pos, float radius, GridPos cell);

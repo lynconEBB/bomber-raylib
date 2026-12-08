@@ -5,7 +5,6 @@
 #include "entity.h"
 #include "tilemap.h"
 
-#define SCENE_TICKS_PER_SECOND 60
 #define SCENE_MAX_ENTITIES 64
 
 typedef enum : uint8_t {
