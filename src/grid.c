@@ -1,25 +1,59 @@
 #include "grid.h"
 #include "raylib.h"
+#include <stdint.h>
 
-int32_t grid_cell_to_px(int16_t cell)
+Vector2 grid_cell_to_px(Vector2Int cell) 
 {
-    return (int32_t)cell * TILE_SIZE;
+    return (Vector2){
+        .x = (float) cell.x * TILE_SIZE,
+        .y = (float) cell.y * TILE_SIZE,
+    };
 }
 
-int32_t grid_cell_center_px(int16_t cell)
+Vector2 grid_cell_to_px_center(Vector2Int cell)
 {
-    return grid_cell_to_px(cell) + TILE_SIZE / 2;
+    return (Vector2){
+        .x = (float) (cell.x * TILE_SIZE + (TILE_SIZE / 2)),
+        .y = (float) (cell.y * TILE_SIZE + (TILE_SIZE / 2)),
+    };
 }
 
-int16_t grid_px_to_cell(int32_t px)
+Vector2Int grid_px_to_cell(Vector2 px)
 {
-    return (int16_t)(px / TILE_SIZE);
+    return (Vector2Int){
+        .x = (int32_t) (px.x / TILE_SIZE),
+        .y = (int32_t) (px.y / TILE_SIZE)
+    };
 }
 
-Rectangle grid_cell_to_rec(GridPos cell) {
+Vector2 grid_px_to_cell_px(Vector2 px)
+{
+    Vector2Int cell = grid_px_to_cell(px);
+    return grid_cell_to_px(cell);
+}
+
+Vector2 grid_px_to_center_px(Vector2 px)
+{
+    Vector2Int cell = grid_px_to_cell(px);
+    return grid_cell_to_px_center(cell);
+}
+
+
+Rectangle grid_cell_to_rect(Vector2Int cell)
+{
     return (Rectangle) {
-        .x = grid_cell_to_px(cell.x),
-        .y = grid_cell_to_px(cell.y),
+        .x = cell.x * TILE_SIZE,
+        .y = cell.y * TILE_SIZE,
+        .width = TILE_SIZE,
+        .height = TILE_SIZE
+    };
+}
+
+Rectangle grid_px_to_cell_rect(Vector2 px)
+{
+    return (Rectangle) {
+        .x = ((int32_t)(px.x / TILE_SIZE)) * TILE_SIZE,
+        .y = ((int32_t)(px.y / TILE_SIZE)) * TILE_SIZE,
         .width = TILE_SIZE,
         .height = TILE_SIZE
     };

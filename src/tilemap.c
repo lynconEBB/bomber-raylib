@@ -65,7 +65,7 @@ Tilemap tilemap_from_text(const char *text)
                 return (Tilemap){0};
             }
             spawn_seen[spawn] = true;
-            tilemap.spawns[spawn] = (GridPos){ (int16_t)x, (int16_t)y };
+            tilemap.spawns[spawn] = (Vector2Int){ x, y };
             tile = TILE_FLOOR;
         } break;
         }
@@ -100,30 +100,48 @@ Tilemap tilemap_from_text(const char *text)
     return tilemap;
 }
 
-bool tilemap_in_bounds(const Tilemap *tilemap, GridPos pos)
+bool tilemap_in_bounds(const Tilemap *tilemap, Vector2Int cell)
 {
-    return pos.x >= 0 && pos.y >= 0 && pos.x < tilemap->width && pos.y < tilemap->height;
+    return cell.x >= 0 && cell.y >= 0 && cell.x < tilemap->width && cell.y < tilemap->height;
 }
 
-TileType tilemap_get(const Tilemap *tilemap, GridPos pos)
+bool tilemap_px_in_bounds(const Tilemap *tilemap, Vector2 pos)
 {
-    if (!tilemap_in_bounds(tilemap, pos)) {
+    return pos.x >= 0 && pos.y >= 0 && pos.x < tilemap->width * TILE_SIZE && pos.y < tilemap->height * TILE_SIZE;
+}
+
+TileType tilemap_get(const Tilemap *tilemap, Vector2Int cell)
+{
+    if (!tilemap_in_bounds(tilemap, cell)) {
         return TILE_HARD;
     }
-    return tilemap->tiles[pos.y][pos.x];
+    return tilemap->tiles[cell.y][cell.x];
 }
 
-bool tilemap_is_solid(const Tilemap *tilemap, GridPos pos)
+TileType tilemap_px_get(const Tilemap *tilemap, Vector2 pos)
 {
-    return tilemap_get(tilemap, pos) != TILE_FLOOR;
+    if (!tilemap_px_in_bounds(tilemap, pos)) {
+        return TILE_HARD;
+    }
+    return tilemap_get(tilemap, grid_px_to_cell(pos));
 }
 
-bool tilemap_is_circle_colliding_cell(const Tilemap* tilemap, Vector2 pos, float radius, GridPos cell) 
+bool tilemap_is_solid(const Tilemap *tilemap, Vector2Int cell)
+{
+    return tilemap_get(tilemap, cell) != TILE_FLOOR;
+}
+
+bool tilemap_px_is_solid(const Tilemap *tilemap, Vector2 pos)
+{
+    return tilemap_px_get(tilemap, pos) != TILE_FLOOR;
+}
+
+bool tilemap_is_circle_colliding_cell(const Tilemap* tilemap, Vector2 pos, float radius, Vector2Int cell) 
 {
     if (!tilemap_is_solid(tilemap, cell))
         return false;
 
-    return CheckCollisionCircleRec(pos, radius, grid_cell_to_rec(cell));
+    return CheckCollisionCircleRec(pos, radius, grid_cell_to_rect(cell));
 }
 
 static const Color TILE_COLOR[TILE_MAX] = {
@@ -137,8 +155,9 @@ void tilemap_draw(const Tilemap *tilemap)
     for (int16_t y = 0; y < tilemap->height; y++) {
         for (int16_t x = 0; x < tilemap->width; x++) {
             TileType tile = tilemap->tiles[y][x];
-            int px = grid_cell_to_px(x);
-            int py = grid_cell_to_px(y);
+            Vector2 pos = grid_cell_to_px((Vector2Int){ x, y });
+            int px = (int)pos.x;
+            int py = (int)pos.y;
             Color color = TILE_COLOR[tile];
 
             DrawRectangle(px, py, TILE_SIZE, TILE_SIZE, color);
@@ -150,10 +169,9 @@ void tilemap_draw(const Tilemap *tilemap)
 
     if (DEBUG_DRAW_SPAWNS) {
         for (int spawn = 0; spawn < tilemap->spawn_count; spawn++) {
-            GridPos spawn_pos = tilemap->spawns[spawn];
-            int px = grid_cell_to_px(spawn_pos.x);
-            int py = grid_cell_to_px(spawn_pos.y);
-            DrawText(TextFormat("%d", spawn + 1), px + 5, py + 3, 10, WHITE);
+            Vector2Int spawn_cell = tilemap->spawns[spawn];
+            Vector2 pos = grid_cell_to_px(spawn_cell);
+            DrawText(TextFormat("%d", spawn + 1), (int)pos.x + 5, (int)pos.y + 3, 10, WHITE);
         }
     }
 }

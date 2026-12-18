@@ -14,8 +14,8 @@ Scene scene_create_arena(const char *map_text)
     }
 
     if (scene.tilemap.spawn_count > 0) {
-        GridPos spawn = scene.tilemap.spawns[0];
-        scene.entities[0] = player_create(spawn.x, spawn.y);
+        Vector2Int spawn = scene.tilemap.spawns[0];
+        scene.entities[0] = player_create(spawn);
     }
 
     return scene;

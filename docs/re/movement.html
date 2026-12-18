@@ -1,0 +1,1092 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>How player movement works in Super Bomberman 4</title>
+<style>
+  :root {
+    --bg: #f6f5f2; --card: #ffffff; --ink: #1d1d1f; --muted: #5f6368; --line: #e2e0da;
+    --accent: #2f6fde; --floor: #38983a; --hard: #58586a; --soft: #b0b0a8; --point: #e53935; --warn: #e8710a;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 1120px; margin: 0 auto; padding: 32px 24px 80px; }
+  h1 { font-size: 30px; margin: 0 0 6px; }
+  h2 { font-size: 22px; margin: 0 0 8px; }
+  .sub { color: var(--muted); margin: 0 0 24px; }
+  section { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 22px 24px; margin: 18px 0; }
+  p { margin: 8px 0; }
+  code { background: #f0efea; padding: 1px 5px; border-radius: 4px; font-size: 14px; }
+  .row { display: flex; gap: 24px; flex-wrap: wrap; align-items: flex-start; }
+  .col { flex: 1 1 300px; min-width: 280px; }
+  canvas { display: block; border-radius: 6px; }
+  .readout { font: 14px/1.6 ui-monospace, "SF Mono", Menlo, monospace; background: #f8f7f4; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; min-height: 60px; white-space: pre-wrap; }
+  .pipeline { display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px; margin: 14px 0 4px; }
+  .step { flex: 1 1 140px; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: #fbfaf7; font-size: 14px; }
+  .step b { display: block; font-size: 15px; margin-bottom: 2px; }
+  .arrow { align-self: center; color: var(--muted); font-size: 20px; }
+  .controls { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 8px 0 12px; }
+  button { font: inherit; font-size: 14px; border: 1px solid var(--line); background: #fff; border-radius: 8px; padding: 5px 11px; cursor: pointer; }
+  button:hover { border-color: #b9b6ad; }
+  button.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .dpad { display: grid; grid-template-columns: repeat(3, 40px); grid-template-rows: repeat(3, 34px); gap: 4px; }
+  .dpad button { padding: 0; }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; color: var(--muted); margin-top: 10px; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .swatch { width: 14px; height: 14px; border-radius: 3px; display: inline-block; border: 1px solid rgba(0,0,0,.15); }
+  .note { color: var(--muted); font-size: 14px; }
+  .kbd { display: inline-block; border: 1px solid #c9c6bd; border-bottom-width: 2px; border-radius: 5px; padding: 0 6px; font-size: 13px; background: #fff; }
+  table.trace { border-collapse: collapse; width: 100%; font-size: 14px; }
+  table.trace td { border-top: 1px solid var(--line); padding: 5px 6px; vertical-align: top; }
+  table.trace td:first-child { color: var(--muted); white-space: nowrap; width: 150px; }
+  .ok { color: #1e8e3e; } .bad { color: #c5221f; }
+  .three { display: flex; gap: 18px; flex-wrap: wrap; }
+  .three figure { margin: 0; }
+  figcaption { font-size: 14px; margin-top: 6px; max-width: 250px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>How player movement works in Super Bomberman 4</h1>
+  <p class="sub">Decoded from the game's code and tables, then verified tick by tick against the emulator: the simulation on this page
+    produces exactly the same paths as the real game in all 40 tested scenarios.</p>
+
+  <section>
+    <h2>The short version</h2>
+    <p>The player is just a <b>point</b> (its position). There is no hitbox shape. Every tick (60 per second) the game asks three
+      questions, looks the answer up in a table, moves the point 1 pixel, and then pushes it back if it went somewhere it isn't allowed.</p>
+    <div class="pipeline">
+      <div class="step"><b>1. Where in the tile?</b>The point's position inside its 16×16 tile gives a <i>zone</i> (section 1).</div>
+      <div class="step"><b>2. What kind of tile?</b>Intersection, vertical corridor or horizontal corridor (section 2).</div>
+      <div class="step"><b>3. What is pressed?</b>The d-pad becomes one of 8 directions, or none.</div>
+      <div class="arrow">→</div>
+      <div class="step"><b>4. Direction table</b>tile type × zone × input = the direction to actually move. This is where corner correction lives (section 3).</div>
+      <div class="arrow">→</div>
+      <div class="step"><b>5. Move, then push back</b>Move 1 px, then snap back if the point passed a blocked side or left the diamond (section 4).</div>
+    </div>
+    <p class="note">No acceleration: full speed on the first tick, full stop on the first tick without input, wherever the point is.</p>
+  </section>
+
+  <section>
+    <h2>1. Where am I inside the tile? (the zone)</h2>
+    <div class="row">
+      <div class="col">
+        <p>A tile is 16×16 pixels, so the point's position inside it is a pair <code>(sx, sy)</code> from 0 to 15
+          (<code>sx = x &amp; 15</code>). The game treats <b>(7, 7)</b> as the tile center: a player that is "aligned" sits exactly there.</p>
+        <p>A 16×16 table turns <code>(sx, sy)</code> into a <b>zone</b>. Zones say <i>which way</i> the point is off-center:</p>
+        <ul>
+          <li><b>center</b> (white): on a center line and within 3 px of the center;</li>
+          <li><b>on an axis</b>: exactly on the vertical or horizontal center line, but further out;</li>
+          <li><b>8 diagonal slices</b>: off-center on both axes, split by "mostly vertical" vs "mostly horizontal".</li>
+        </ul>
+        <p>Hover over the tile to see the zone for each pixel.</p>
+        <div class="readout" id="zoneReadout">Hover the tile…</div>
+      </div>
+      <div><canvas id="zoneCanvas" width="400" height="400"></canvas><div class="legend" id="zoneLegend"></div></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>2. What kind of tile am I on? (the tile type)</h2>
+    <div class="row">
+      <div class="col">
+        <p>Pillars always sit on tiles where <b>both column and row are even</b>. So the game knows where the pillars are around the player
+          just from whether its column and row are odd or even, without reading the map:</p>
+        <ul>
+          <li><b>Intersection</b> (odd column, odd row): the 4 diagonal neighbors are pillars, the 4 straight neighbors can be open.</li>
+          <li><b>Vertical corridor</b> (odd column, even row): pillars on the left and right; you can only go up/down.</li>
+          <li><b>Horizontal corridor</b> (even column, odd row): pillars above and below; you can only go left/right.</li>
+        </ul>
+        <p>Soft blocks and bombs are not part of this: they are found by looking at the 8 neighboring map cells each tick.</p>
+        <div class="readout" id="classReadout">Hover a tile…</div>
+      </div>
+      <div><canvas id="classCanvas"></canvas><div class="legend" id="classLegend"></div></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>3. The direction table: this is the corner correction</h2>
+    <p>For the chosen tile type and input, each pixel of the tile below shows the direction the point will actually move from there.
+      Orange arrows have a condition: they only happen if a specific neighbor (shown on hover) is free, otherwise the player stops.</p>
+    <div class="row">
+      <div class="col" style="flex: 0 1 300px">
+        <p><b>Tile type</b></p>
+        <div class="controls" id="dtClass"></div>
+        <p><b>Input</b></p>
+        <div class="dpad" id="dtInput"></div>
+        <p class="note" style="margin-top:14px">Things to try:</p>
+        <ul class="note">
+          <li><b>Intersection + Down</b>: from the right half the arrows point down-left, so the player re-centers while moving.</li>
+          <li><b>Vertical corridor + Right</b>: the pillar is to the right, so the arrows send you up or down toward the nearest intersection.
+            That's the "slide around the corner".</li>
+          <li><b>Horizontal corridor + Down</b>: same thing rotated: left or right, toward the nearest opening.</li>
+        </ul>
+        <div class="readout" id="dtReadout">Hover a pixel…</div>
+      </div>
+      <div><canvas id="dtCanvas" width="400" height="400"></canvas></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>4. Move, then push back (walls and the diamond)</h2>
+    <p>After moving, the game corrects the position. Two rules:</p>
+    <ul>
+      <li><b>Wall rule</b>: if the neighbor on one side is blocked, the point may never be past the tile center toward it. It snaps back to the center line.
+        That's why the player always stops exactly centered in front of a block.</li>
+      <li><b>Diamond rule</b> (intersections only): the 4 diagonal neighbors are pillars, so the point may not stand in the tile's corners.
+        Anything outside the diamond <code>|sx − 7| + |sy − 7| ≤ 7</code> is pushed back onto it.</li>
+    </ul>
+    <p>Below, bright pixels are allowed positions; the dim ones get pushed in the direction of the little arrow. The shape of the bright area is
+      the player's "collider" on that tile type.</p>
+    <div class="three" id="pushFigures"></div>
+  </section>
+
+  <section>
+    <h2>5. A version that works on any map (option A)</h2>
+    <div class="row">
+      <div class="col">
+        <p>The original never reads the map to find pillars: it <b>assumes</b> them on every even/even tile. On a map without that grid it
+          misbehaves. In the picture, the player holds <b>Right</b> in an open area with no pillars at all:</p>
+        <ul>
+          <li><span style="color:#d93025"><b>Original</b></span>: tile (3,2) is odd/even, so the game thinks there are pillars left and right.
+            After 4 px it "slides around" walls that don't exist and turns down.</li>
+          <li><span style="color:#1a73e8"><b>Option A</b></span>: goes straight right.</li>
+        </ul>
+        <p>Option A computes the same four rules from the <b>real neighbors</b>:</p>
+        <ol>
+          <li><b>Lane alignment</b>: moving along a row or column while more off-center sideways than along the movement → move diagonally back toward the lane
+            (uses the zone map from section 1).</li>
+          <li><b>Wall clamp</b>: never past the tile center toward a blocked neighbor (same as before).</li>
+          <li><b>Corner cut</b>: can't stand in a tile corner whose <i>diagonal</i> neighbor is blocked. Only the blocked corners are cut; at a standard intersection
+            all four diagonals are pillars, so it's the same diamond.</li>
+          <li><b>Corner slide</b>: pushing into a blocked tile while 4+ px off-center toward a side whose diagonal tile is free → slide sideways toward that lane.
+            If no slide is possible: <b>stop</b> when you're between two solid walls (a real corridor), otherwise re-center.</li>
+        </ol>
+        <p><b>Two directions held at once</b> (an improvement over the original): always move diagonally (1 px on each axis per tick) and let the
+          collision rules decide. The wall clamp cancels only the blocked component, so you keep going diagonally until your body touches a wall and then
+          slide along it; the corner cut slides you around block corners.</p>
+        <p><b>Verified:</b> on standard arenas option A moves exactly like the original for single directions (and no input):
+          0 differences in hundreds of thousands of compared ticks (every position × every input × every soft-block arrangement around the player,
+          tiles next to the border, and random walks). Two directions held intentionally behave differently.</p>
+      </div>
+      <div><canvas id="openCanvas"></canvas>
+        <div class="legend"><span><i class="swatch" style="background:#d93025"></i>original</span><span><i class="swatch" style="background:#1a73e8"></i>option A</span><span>both start in tile (3,2): on the lane center, and 5 px above it</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>6. Rethinking it: a body shape and three tries</h2>
+    <p>The original needed tables because of its constraints: a slow 1996 CPU and a map that always had the same pillar grid. We have neither, so
+      here is a general method that works on any top-down tile map, uses only integers (identical results on every PC, which matters online)
+      and needs no ROM tables:</p>
+    <ol>
+      <li><b>The body is a 16×16 pixel mask.</b> A shape is just data: 16 rows of 16 bits. Collision = "does any body pixel land on a solid tile?",
+        checked with a bitwise AND per row. Box, octagon, diamond and circle are all the same code with a different mask.</li>
+      <li><b>Each pixel of movement tries, in order:</b> forward → diagonal toward the nearest opening → sideways toward it → stop.
+        "Nearest opening" = the closest sideways shift (up to the <i>nudge reach</i>, in px) from which the body could go forward.</li>
+      <li><b>Two directions held:</b> diagonal if it fits; otherwise move along whichever axis is free (preferring a turn, so holding a diagonal
+        takes the next corner). If both axes are blocked too, use the corner help of the held direction whose opening is closer, and keep helping
+        that direction until you're through (so it can't undo itself). Diagonal speed is normalized, so it isn't faster than straight.</li>
+      <li><b>Never stuck by accident:</b> an automatic audit checked every position, every input and every setting on 60 random maps
+        (about 100 million decisions): the player only stops when no held direction has an opening within the nudge reach, and never
+        oscillates in place.</li>
+    </ol>
+    <div class="row">
+      <div class="col">
+        <p><b>Ticks to get through an opening</b> while holding Down, starting <i>d</i> px off-center (standard arena, 1 px/tick;
+          "–" = stuck). Computed live by this page:</p>
+        <div id="timingTable"></div>
+        <p class="note">Two other approaches I measured and dropped: a plain box with a nudge must finish sliding before it can go forward
+          (+1 tick per px of offset), and a circle that slides by being pushed out of walls gets sticky near the edge of an opening
+          (30 ticks at 7 px off).</p>
+      </div>
+      <div>
+        <canvas id="maskCanvas"></canvas>
+        <p class="note" style="max-width:340px">The four masks. The <b>octagon</b> (a 16×16 square with 45° corners) is what the original's tables add up to:
+          with a nudge reach of 6 px it gets through openings with exactly the original's timings, including where it gets stuck.</p>
+      </div>
+    </div>
+    <p><b>What differs from the original:</b> the original also pulls you toward the lane center while you move, even with nothing in the way.
+      That's optional here (<i>lane centering</i> in the playground), off by default, so movement in open areas is exactly what you press.</p>
+  </section>
+
+  <section>
+    <h2>7. Playground</h2>
+    <p>Move with the <span class="kbd">arrow keys</span> or <span class="kbd">WASD</span> (two keys at once works too). The red dot is the position,
+      the yellow outline is the body (the diamond for the original rules, the chosen mask for the new method), the dashed box is where the 16×24 sprite would be drawn.
+      <b>Click</b> a floor tile to add or remove a soft block, <b>right-click</b> a floor pixel to put the player there.</p>
+    <div class="controls"><span class="note">Rules:</span><span id="rulesBox"></span>
+      <span class="note" style="margin-left:14px">Map:</span><span id="mapBox"></span></div>
+    <div class="controls" id="shapeControls"><span class="note">Shape:</span><span id="shapeBox"></span>
+      <label class="note" style="margin-left:10px">Nudge reach <input type="range" id="nudge" min="0" max="12" value="6"> <span id="nudgeLabel">6</span> px</label>
+      <label class="note" style="margin-left:10px"><input type="checkbox" id="center"> lane centering</label>
+      <label class="note" style="margin-left:10px">Speed <select id="speedLevel"></select></label></div>
+    <div class="controls">
+      <button id="pauseBtn">Pause</button>
+      <label class="note">Speed <input type="range" id="speed" min="1" max="60" value="60"> <span id="speedLabel">60</span> ticks/s</label>
+      <button id="resetBtn">Reset</button>
+      <label class="note"><input type="checkbox" id="spriteBox" checked> sprite box</label>
+    </div>
+    <div class="controls" id="scenarios"><span class="note">Replay a measured scenario:</span></div>
+    <div class="row">
+      <div><canvas id="playCanvas"></canvas></div>
+      <div class="col" style="flex: 1 1 320px">
+        <table class="trace" id="traceTable"></table>
+        <p class="note" style="margin:10px 0 4px">Current tile: where the body would move from each pixel with the current input (orange = corner help / lane centering, dark = the body doesn't fit there):</p>
+        <canvas id="miniCanvas" width="192" height="192"></canvas>
+        <p class="note">When paused, each key press advances exactly one tick using every key you're holding (hold Down, tap Right = one diagonal tick).</p>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>What this means for BomberC</h2>
+    <ul>
+      <li>Recommended: the new method from section 6 (octagon mask, nudge reach 6 px). No ROM tables, integers only, any map; about 60 lines of C.
+        A shape is 16 × <code>uint16_t</code>, and collision is a few ANDs per tile.</li>
+      <li>Positions are fixed point (1/256 px), so speed levels like 1.125 px/tick work exactly as in the original.</li>
+      <li>We can check our C code against the emulator the same way this page was checked: same start position + same input = same path, tick by tick.</li>
+    </ul>
+  </section>
+</main>
+
+<script>
+const T = {"zone":[7,7,7,7,7,7,7,8,0,0,0,0,0,0,0,1,6,7,7,7,7,7,7,8,0,0,0,0,0,0,1,1,6,6,7,7,7,7,7,8,0,0,0,0,0,1,1,1,6,6,6,7,7,7,7,8,0,0,0,0,1,1,1,1,6,6,6,6,7,7,7,12,0,0,0,1,1,1,1,1,6,6,6,6,6,7,7,12,0,0,1,1,1,1,1,1,6,6,6,6,6,6,7,12,0,1,1,1,1,1,1,1,11,11,11,11,12,12,12,12,12,12,12,9,9,9,9,9,5,5,5,5,5,5,5,12,2,2,2,2,2,2,2,2,5,5,5,5,5,5,4,12,3,2,2,2,2,2,2,2,5,5,5,5,5,4,4,12,3,3,2,2,2,2,2,2,5,5,5,5,4,4,4,10,3,3,3,2,2,2,2,2,5,5,5,4,4,4,4,10,3,3,3,3,2,2,2,2,5,5,4,4,4,4,4,10,3,3,3,3,3,2,2,2,5,4,4,4,4,4,4,10,3,3,3,3,3,3,2,2,4,4,4,4,4,4,4,10,3,3,3,3,3,3,3,3],"dir":{"0":[0,0,3,3,4,5,5,0,7,2,2,2,5,5,6,7,7,2,2,2,5,5,6,7,0,1,1,4,4,4,7,7,0,1,1,4,4,4,7,7,1,1,2,3,3,6,6,6,1,1,2,3,3,6,6,6,0,0,3,3,4,5,5,0,0,1,3,3,4,5,5,7,7,2,2,2,5,5,6,7,0,1,1,4,4,4,7,7,1,1,2,3,3,6,6,6,0,1,2,3,4,5,6,7,0,1,2,3,4,5,6,7],"1":[0,16,16,4,4,4,112,0,0,16,16,4,4,4,112,0,0,0,52,4,4,4,84,0,0,0,52,4,4,4,84,0,0,0,52,4,4,4,84,0,0,0,52,4,4,4,84,0,0,16,16,4,4,4,112,0,0,16,16,4,4,4,112,0,0,16,16,4,4,4,112,0,0,0,52,4,4,4,84,0,0,0,52,4,4,4,84,0,0,0,52,4,4,4,84,0,0,16,2,4,4,4,6,0,0,0,2,4,4,4,6,0],"2":[18,2,2,2,50,6,6,6,18,2,2,2,50,6,6,6,18,2,2,2,50,6,6,6,18,2,2,2,50,6,6,6,118,2,2,2,86,6,6,6,118,2,2,2,86,6,6,6,118,2,2,2,86,6,6,6,118,2,2,2,86,6,6,6,118,2,2,2,86,6,6,6,18,2,34,2,50,6,6,6,18,2,2,2,50,6,6,6,118,2,2,2,86,6,102,6,0,2,2,2,4,6,102,6,0,2,2,2,4,6,6,6],"3":[0,0,3,3,4,5,5,0,7,2,2,2,5,5,6,7,7,2,2,2,5,5,6,7,0,1,1,4,4,4,7,7,0,1,1,4,4,4,7,7,1,1,2,3,3,6,6,6,1,1,2,3,3,6,6,6,0,0,3,3,4,5,5,0,0,1,3,3,4,5,5,7,7,2,2,2,5,5,6,7,0,1,1,4,4,4,7,7,1,1,2,3,3,6,6,6,0,1,2,3,4,5,6,7,0,1,2,3,4,5,6,7]},"input":[8,2,6,8,4,3,5,8,0,1,7,8,8,8,8,8],"corner":[[7,0],[6,0],[5,0],[4,0],[3,0],[2,0],[1,0],[0,0],[-1,0],[-2,0],[-3,0],[-4,0],[-5,0],[-6,0],[-7,0],[-8,0],[0,6],[5,0],[4,0],[3,0],[2,0],[1,0],[0,0],[0,0],[0,0],[-1,0],[-2,0],[-3,0],[-4,0],[-5,0],[0,6],[0,6],[0,5],[0,4],[3,0],[2,0],[1,0],[0,0],[0,0],[0,0],[0,0],[0,0],[-1,0],[-2,0],[-3,0],[0,4],[0,5],[0,5],[0,4],[0,3],[0,2],[1,0],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[-1,0],[0,2],[0,3],[0,4],[0,4],[0,3],[0,2],[0,1],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[0,1],[0,2],[0,3],[0,3],[0,2],[0,1],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[0,1],[0,2],[0,2],[0,1],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[0,1],[0,1],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[0,-1],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[0,-1],[0,-1],[0,-2],[0,-1],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[0,-1],[0,-2],[0,-2],[0,-3],[0,-2],[0,-1],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[0,-1],[0,-2],[0,-3],[0,-3],[0,-4],[0,-3],[0,-2],[1,0],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[-1,0],[0,-2],[0,-3],[0,-4],[0,-4],[0,-5],[0,-4],[3,0],[2,0],[1,0],[0,0],[0,0],[0,0],[0,0],[0,0],[-1,0],[-2,0],[-3,0],[0,-4],[0,-5],[0,-5],[0,-6],[5,0],[4,0],[3,0],[2,0],[1,0],[0,0],[0,0],[0,0],[-1,0],[-2,0],[-3,0],[-4,0],[-5,0],[0,-6],[0,-6],[7,0],[6,0],[5,0],[4,0],[3,0],[2,0],[1,0],[0,0],[-1,0],[-2,0],[-3,0],[-4,0],[-5,0],[-6,0],[-7,0],[-7,0],[7,0],[6,0],[5,0],[4,0],[3,0],[2,0],[1,0],[0,0],[-1,0],[-2,0],[-3,0],[-4,0],[-5,0],[-6,0],[-7,0],[-7,0]]};
+const VEC = [[0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, 0]];
+const CLASS_OF_INDEX = [1, 3, 0, 2];
+
+function isBlocked(map, col, row) {
+  if (row < 0 || row >= map.length || col < 0 || col >= map[0].length) return true;
+  return map[row][col] !== '.';
+}
+
+function tileClass(col, row) {
+  return CLASS_OF_INDEX[((row & 1) << 1) | (1 - (col & 1))];
+}
+
+function scan(map, x, y) {
+  const col = x >> 4, row = y >> 4;
+  let mask = 0;
+  for (let n = 0; n < 8; n++) {
+    if (isBlocked(map, col + VEC[n][0], row + VEC[n][1])) mask |= 1 << n;
+  }
+  return { col, row, cls: tileClass(col, row), mask };
+}
+
+function inputDir(buttons) {
+  const bits = (buttons.up ? 8 : 0) | (buttons.down ? 4 : 0) | (buttons.left ? 2 : 0) | (buttons.right ? 1 : 0);
+  return T.input[bits];
+}
+
+function tick(map, x, y, buttons) {
+  const s = scan(map, x, y);
+  const zone = T.zone[(y & 15) * 16 + (x & 15)];
+  const din = inputDir(buttons);
+  let d = 8, flag = 0, flagBlocked = false, fallback = false, tableOut = null;
+  if (din !== 8) {
+    tableOut = T.dir[s.cls][zone * 8 + din];
+    d = tableOut & 15;
+    flag = tableOut >> 4;
+    if (flag && ((s.mask >> flag) & 1)) {
+      flagBlocked = true;
+      d = 8;
+      if (s.cls !== 0) {
+        d = T.dir[s.cls][13 * 8 + din] & 15;
+        fallback = true;
+      }
+    }
+  }
+  const tx = x + VEC[d][0], ty = y + VEC[d][1];
+  let s2 = s, rescanned = false;
+  if ((tx >> 4) !== (x >> 4) || (ty >> 4) !== (y >> 4)) {
+    s2 = scan(map, tx, ty);
+    rescanned = true;
+  }
+  const sx = tx & 15, sy = ty & 15;
+  let cx = 0, cy = 0;
+  const reasons = [];
+  if (s2.mask & 0x01) { cy = Math.max(0, 7 - sy); if (cy) reasons.push('the tile above is blocked'); }
+  if (cy === 0 && (s2.mask & 0x10)) { cy = Math.min(0, 7 - sy); if (cy) reasons.push('the tile below is blocked'); }
+  if (s2.mask & 0x04) { cx = Math.min(0, 7 - sx); if (cx) reasons.push('the tile to the right is blocked'); }
+  if (cx === 0 && (s2.mask & 0x40)) { cx = Math.max(0, 7 - sx); if (cx) reasons.push('the tile to the left is blocked'); }
+  let corner = false;
+  if (s2.cls === 0 && cx === 0 && cy === 0) {
+    [cx, cy] = T.corner[sy * 16 + sx];
+    if (cx || cy) { corner = true; reasons.push('outside the diamond (corner cut)'); }
+  }
+  return {
+    start: { x, y, col: s.col, row: s.row, cls: s.cls, mask: s.mask, sx: x & 15, sy: y & 15 },
+    zone, din, tableOut, flag, flagBlocked, fallback, dir: d,
+    tentative: { x: tx, y: ty }, rescanned, mask2: s2.mask, cls2: s2.cls,
+    push: { cx, cy, reasons, corner },
+    end: { x: tx + cx, y: ty + cy },
+  };
+}
+
+const VERTICAL_DOMINANT = new Set([0, 3, 4, 7, 8, 10]);
+const HORIZONTAL_DOMINANT = new Set([1, 2, 5, 6, 9, 11]);
+
+function combine(vertical, horizontal) {
+  if (vertical === 0) return horizontal === 2 ? 1 : 7;
+  return horizontal === 2 ? 3 : 5;
+}
+
+function isHard(map, col, row) {
+  if (row < 0 || row >= map.length || col < 0 || col >= map[0].length) return true;
+  return map[row][col] === '#';
+}
+
+function neighborBlocked(map, col, row) {
+  const blocked = [];
+  for (let n = 0; n < 8; n++) blocked.push(isBlocked(map, col + VEC[n][0], row + VEC[n][1]));
+  return blocked;
+}
+
+function genericDecide(map, x, y, din) {
+  const col = x >> 4, row = y >> 4;
+  const blocked = neighborBlocked(map, col, row);
+  const sx = x & 15, sy = y & 15, dx = sx - 7, dy = sy - 7;
+  const zone = T.zone[sy * 16 + sx];
+  if (din === 8) return { dir: 8, rule: 'no input' };
+  if (din % 2 === 1) return { dir: din, rule: 'two directions held: move diagonally, collisions decide' };
+  const horizontal = din === 2 || din === 6;
+  const perp = horizontal ? dy : dx;
+  if (blocked[din] && Math.abs(perp) >= 4) {
+    const side = horizontal ? (perp < 0 ? 0 : 4) : (perp < 0 ? 6 : 2);
+    const diagonal = horizontal ? combine(side, din) : combine(din, side);
+    if (!blocked[diagonal]) return { dir: side, rule: 'corner slide', slide: true };
+    const opposite = (din + 4) % 8;
+    if (isHard(map, col + VEC[din][0], row + VEC[din][1]) && isHard(map, col + VEC[opposite][0], row + VEC[opposite][1])) {
+      return { dir: 8, rule: 'solid corridor and no slide possible: stop' };
+    }
+  }
+  const dominant = horizontal ? VERTICAL_DOMINANT : HORIZONTAL_DOMINANT;
+  if (dominant.has(zone)) {
+    const toward = horizontal ? (perp < 0 ? 4 : 0) : (perp < 0 ? 2 : 6);
+    return { dir: horizontal ? combine(toward, din) : combine(din, toward), rule: 'lane alignment' };
+  }
+  return { dir: din, rule: 'straight' };
+}
+
+function genericPush(map, x, y) {
+  const blocked = neighborBlocked(map, x >> 4, y >> 4);
+  const sx = x & 15, sy = y & 15;
+  let cx = 0, cy = 0;
+  const reasons = [];
+  if (blocked[0]) { cy = Math.max(0, 7 - sy); if (cy) reasons.push('the tile above is blocked'); }
+  if (cy === 0 && blocked[4]) { cy = Math.min(0, 7 - sy); if (cy) reasons.push('the tile below is blocked'); }
+  if (blocked[2]) { cx = Math.min(0, 7 - sx); if (cx) reasons.push('the tile to the right is blocked'); }
+  if (cx === 0 && blocked[6]) { cx = Math.max(0, 7 - sx); if (cx) reasons.push('the tile to the left is blocked'); }
+  let corner = false;
+  if (cx === 0 && cy === 0 && sx !== 7 && sy !== 7) {
+    const quadrant = sx > 7 ? (sy < 7 ? 1 : 3) : (sy < 7 ? 7 : 5);
+    if (blocked[quadrant]) {
+      [cx, cy] = T.corner[sy * 16 + sx];
+      if (cx || cy) { corner = true; reasons.push('in a corner next to a blocked diagonal tile (corner cut)'); }
+    }
+  }
+  return { cx, cy, reasons, corner };
+}
+
+function genericTick(map, x, y, buttons) {
+  const din = inputDir(buttons);
+  const decision = genericDecide(map, x, y, din);
+  const tx = x + VEC[decision.dir][0], ty = y + VEC[decision.dir][1];
+  const push = genericPush(map, tx, ty);
+  return {
+    start: { x, y, col: x >> 4, row: y >> 4, sx: x & 15, sy: y & 15 },
+    zone: T.zone[(y & 15) * 16 + (x & 15)], din, dir: decision.dir, rule: decision.rule, slide: !!decision.slide,
+    tentative: { x: tx, y: ty }, push, end: { x: tx + push.cx, y: ty + push.cy },
+  };
+}
+
+function nudgeSearch(fits, along, maxPx, perpAxis) {
+  let negativeOpen = true, positiveOpen = true;
+  for (let k = 1; k <= maxPx; k++) {
+    const shift = (s) => (perpAxis === 0 ? [s, 0] : [0, s]);
+    const step = perpAxis === 0 ? [0, along] : [along, 0];
+    const [nx, ny] = shift(-k), [px, py] = shift(k);
+    negativeOpen = negativeOpen && fits(nx, ny);
+    positiveOpen = positiveOpen && fits(px, py);
+    const negativeGo = negativeOpen && fits(nx + step[0], ny + step[1]);
+    const positiveGo = positiveOpen && fits(px + step[0], py + step[1]);
+    if (negativeGo && positiveGo) return 0;
+    if (negativeGo) return -k;
+    if (positiveGo) return k;
+    if (!negativeOpen && !positiveOpen) return 0;
+  }
+  return 0;
+}
+
+
+/* ---------- Pixel-mask body + candidate moves (integer only) ---------- */
+
+const SHAPES = {
+  box: () => true,
+  octagon: (u, v) => Math.abs(u) + Math.abs(v) <= 9,
+  diamond: (u, v) => Math.abs(u) + Math.abs(v) <= 8.5,
+  circle: (u, v) => u * u + v * v <= 8.6 * 8.6,
+};
+
+function buildMask(shape) {
+  const rows = [];
+  for (let j = -7; j <= 8; j++) {
+    let bits = 0;
+    for (let i = -7; i <= 8; i++) {
+      if (SHAPES[shape](i - 0.5, j - 0.5)) bits |= 1 << (i + 7);
+    }
+    rows.push(bits);
+  }
+  return rows;
+}
+
+const MASKS = Object.fromEntries(Object.keys(SHAPES).map((s) => [s, buildMask(s)]));
+
+function maskFits(map, x, y, mask) {
+  const left = x - 7, top = y - 7;
+  for (let row = top >> 4; row <= (top + 15) >> 4; row++) {
+    for (let col = left >> 4; col <= (left + 15) >> 4; col++) {
+      if (!isBlocked(map, col, row)) continue;
+      const i0 = Math.max(0, col * 16 - left), i1 = Math.min(15, col * 16 + 15 - left);
+      const j0 = Math.max(0, row * 16 - top), j1 = Math.min(15, row * 16 + 15 - top);
+      const columns = ((1 << (i1 + 1)) - 1) & ~((1 << i0) - 1);
+      for (let j = j0; j <= j1; j++) {
+        if (mask[j] & columns) return false;
+      }
+    }
+  }
+  return true;
+}
+
+// Exact copy of raylib's CheckCollisionCircleRec (rshapes.c), every operation rounded to 32-bit float like in C.
+function raylibCheckCollisionCircleRec(cx, cy, radius, rx, ry, rw, rh) {
+  const f = Math.fround;
+  const recCenterX = f(rx + f(rw / 2)), recCenterY = f(ry + f(rh / 2));
+  const dx = Math.abs(f(cx - recCenterX)), dy = Math.abs(f(cy - recCenterY));
+  const hw = f(rw / 2), hh = f(rh / 2);
+  if (dx <= f(hw + radius) && dy <= f(hh + radius)) {
+    if (dx <= hw) return true;
+    if (dy <= hh) return true;
+    const a = f(dx - hw), b = f(dy - hh);
+    return f(f(a * a) + f(b * b)) <= f(radius * radius);
+  }
+  return false;
+}
+
+function raylibCircleFits(map, x, y, radius) {
+  const r = Math.fround(radius);
+  const cx = Math.fround(x + 1), cy = Math.fround(y + 1);
+  for (let row = Math.floor((cy - r) / 16) - 1; row <= Math.floor((cy + r) / 16); row++) {
+    for (let col = Math.floor((cx - r) / 16) - 1; col <= Math.floor((cx + r) / 16); col++) {
+      if (!isBlocked(map, col, row)) continue;
+      if (raylibCheckCollisionCircleRec(cx, cy, r, col * 16, row * 16, 16, 16)) return false;
+    }
+  }
+  return true;
+}
+
+function bodyFitsAt(map, x, y, settings) {
+  if (settings.shape === 'raylibCircle') return raylibCircleFits(map, x, y, settings.radius || 7.99);
+  return maskFits(map, x, y, MASKS[settings.shape]);
+}
+
+function shapeSingleStep(fits, body, ix, iy, settings) {
+  const perpAxis = ix ? 1 : 0;
+  const along = ix || iy;
+  const offset = (perpAxis === 0 ? body.x : body.y) & 15;
+  const towardCenter = offset < 7 ? 1 : offset > 7 ? -1 : 0;
+  const cdx = perpAxis === 0 ? towardCenter : 0, cdy = perpAxis === 1 ? towardCenter : 0;
+  if (fits(ix, iy)) {
+    if (settings.center && towardCenter) {
+      const alongOffset = Math.abs(((perpAxis === 0 ? body.y : body.x) & 15) - 7);
+      if (Math.abs(offset - 7) > alongOffset && fits(ix + cdx, iy + cdy)) {
+        return { dx: ix + cdx, dy: iy + cdy, rule: 'lane centering: diagonal back toward the lane', center: true };
+      }
+    }
+    return { dx: ix, dy: iy, rule: 'straight' };
+  }
+  const found = nudgeSearch(fits, along, settings.nudge, perpAxis);
+  if (!found) {
+    if (settings.center && towardCenter && fits(cdx, cdy)) return { dx: cdx, dy: cdy, rule: 'lane centering: blocked, drift toward the tile center', center: true };
+    return { dx: 0, dy: 0, rule: 'blocked: no opening within reach' };
+  }
+  const side = Math.sign(found);
+  const sdx = perpAxis === 0 ? side : 0, sdy = perpAxis === 1 ? side : 0;
+  if (fits(ix + sdx, iy + sdy)) return { dx: ix + sdx, dy: iy + sdy, rule: `corner: diagonal toward an opening ${Math.abs(found)} px away`, corner: true };
+  if (fits(sdx, sdy)) return { dx: sdx, dy: sdy, rule: `corner: sideways toward an opening ${Math.abs(found)} px away`, corner: true };
+  return { dx: 0, dy: 0, rule: 'blocked' };
+}
+
+function shapeStep(map, body, ix, iy, settings) {
+  const fits = (dx, dy) => bodyFitsAt(map, body.x + dx, body.y + dy, settings);
+  if (!(ix && iy)) return shapeSingleStep(fits, body, ix, iy, settings);
+  if (fits(ix, iy)) { body.commit = null; return { dx: ix, dy: iy, rule: 'diagonal' }; }
+  if (body.commit) {
+    const [cx, cy] = body.commit;
+    const s = shapeSingleStep(fits, body, cx, cy, settings);
+    if (s.dx || s.dy) {
+      if (!s.corner) body.commit = null;
+      return { ...s, rule: `diagonal and both axes blocked → still helping ${cx ? (cx > 0 ? 'Right' : 'Left') : (cy > 0 ? 'Down' : 'Up')}: ${s.rule}` };
+    }
+    body.commit = null;
+  }
+  const singles = body.lastAxis === 0 ? [[0, iy], [ix, 0]] : [[ix, 0], [0, iy]];
+  for (const [dx, dy] of singles) {
+    if (fits(dx, dy)) return { dx, dy, rule: 'diagonal blocked: slide along the free axis' };
+  }
+  const helps = singles
+    .map(([dx, dy], order) => ({ dx, dy, order, distance: Math.abs(nudgeSearch(fits, dx || dy, settings.nudge, dx ? 1 : 0)) }))
+    .filter((h) => h.distance > 0)
+    .sort((a, b) => a.distance - b.distance || a.order - b.order);
+  for (const h of helps) {
+    const s = shapeSingleStep(fits, body, h.dx, h.dy, settings);
+    if (s.dx || s.dy) {
+      if (s.corner) body.commit = [h.dx, h.dy];
+      return { ...s, rule: `diagonal and both axes blocked → corner help for ${h.dx ? (h.dx > 0 ? 'Right' : 'Left') : (h.dy > 0 ? 'Down' : 'Up')} (nearest opening): ${s.rule}` };
+    }
+  }
+  return { dx: 0, dy: 0, rule: 'blocked: no opening within reach for either direction' };
+}
+
+function shapeTick(map, body, buttons, settings) {
+  const ix = (buttons.right ? 1 : 0) - (buttons.left ? 1 : 0);
+  const iy = (buttons.down ? 1 : 0) - (buttons.up ? 1 : 0);
+  const info = { rule: 'no input', steps: 0, corner: false };
+  const input = ix * 3 + iy;
+  if (body.lastInput !== input) { body.commit = null; body.lastInput = input; }
+  if (!ix && !iy) { body.acc = 0; return info; }
+  info.rule = 'moving (less than a pixel this tick)';
+  body.acc += settings.speed;
+  while (body.acc >= 256) {
+    const s = shapeStep(map, body, ix, iy, settings);
+    if (!s.dx && !s.dy) { info.rule = s.rule; body.acc = 0; break; }
+    const cost = s.dx === ix && s.dy === iy && ix && iy ? 362 : 256;
+    if (body.acc < cost) break;
+    info.rule = s.rule;
+    body.x += s.dx; body.y += s.dy;
+    if (s.dx && !s.dy) body.lastAxis = 0;
+    if (s.dy && !s.dx) body.lastAxis = 1;
+    info.corner = info.corner || !!s.corner;
+    info.steps++;
+    body.acc -= cost;
+  }
+  return info;
+}
+
+
+const DIR_NAMES = ['Up', 'Up-Right', 'Right', 'Down-Right', 'Down', 'Down-Left', 'Left', 'Up-Left', 'Stop'];
+const ZONE_NAMES = [
+  'up-right, mostly up', 'up-right, mostly right', 'down-right, mostly right', 'down-right, mostly down',
+  'down-left, mostly down', 'down-left, mostly left', 'up-left, mostly left', 'up-left, mostly up',
+  'on vertical axis, above center', 'on horizontal axis, right of center', 'on vertical axis, below center',
+  'on horizontal axis, left of center', 'center', 'fallback',
+];
+const ZONE_COLORS = ['#f4a3a3', '#f7c59f', '#f3e19a', '#c9e4a1', '#9fd8c4', '#9cc9ef', '#b6b2ee', '#e0aee6',
+                     '#e57373', '#ffb74d', '#81c784', '#64b5f6', '#ffffff', '#cccccc'];
+const CLASS_NAMES = ['Intersection', 'Vertical corridor', 'Horizontal corridor', 'Pillar tile'];
+const CLASS_COLORS = ['#7cc4f2', '#f2b36d', '#c49bea', '#58586a'];
+const TILE_COLORS = { '.': '#38983a', '#': '#58586a', '+': '#b0b0a8' };
+const MAPS = {
+  standard: [
+    '###########',
+    '#.........#',
+    '#.#.#.#.#.#',
+    '#....+....#',
+    '#.#.#.#+#.#',
+    '#...+.....#',
+    '#.#.#.#.#.#',
+    '#.........#',
+    '###########',
+  ],
+  open: [
+    '###########',
+    '#.........#',
+    '#.........#',
+    '#....+....#',
+    '#.........#',
+    '#..#......#',
+    '#.........#',
+    '#.........#',
+    '###########',
+  ],
+  mixed: [
+    '###########',
+    '#.........#',
+    '#.#.#.....#',
+    '#.........#',
+    '#.#.#..##.#',
+    '#.........#',
+    '#.#.#..+..#',
+    '#.........#',
+    '###########',
+  ],
+};
+const PLAY_MAP_TEXT = [
+  '###########',
+  '#.........#',
+  '#.#.#.#.#.#',
+  '#....+....#',
+  '#.#.#.#+#.#',
+  '#...+.....#',
+  '#.#.#.#.#.#',
+  '#.........#',
+  '###########',
+];
+
+function drawArrow(ctx, cx, cy, dir, len, color, width) {
+  ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = width || 1.6;
+  if (dir === 8) {
+    const r = len * 0.28;
+    ctx.beginPath(); ctx.moveTo(cx - r, cy - r); ctx.lineTo(cx + r, cy + r); ctx.moveTo(cx + r, cy - r); ctx.lineTo(cx - r, cy + r); ctx.stroke();
+    return;
+  }
+  let [dx, dy] = VEC[dir];
+  const n = Math.hypot(dx, dy); dx /= n; dy /= n;
+  const x0 = cx - dx * len * 0.4, y0 = cy - dy * len * 0.4, x1 = cx + dx * len * 0.4, y1 = cy + dy * len * 0.4;
+  ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+  const h = len * 0.22, a = Math.atan2(dy, dx);
+  ctx.beginPath(); ctx.moveTo(x1, y1);
+  ctx.lineTo(x1 - h * Math.cos(a - 0.5), y1 - h * Math.sin(a - 0.5));
+  ctx.lineTo(x1 - h * Math.cos(a + 0.5), y1 - h * Math.sin(a + 0.5));
+  ctx.closePath(); ctx.fill();
+}
+
+function legend(el, items) {
+  el.innerHTML = items.map(([color, label]) => `<span><i class="swatch" style="background:${color}"></i>${label}</span>`).join('');
+}
+
+/* ---------- 1. zones ---------- */
+(function zones() {
+  const c = document.getElementById('zoneCanvas'), ctx = c.getContext('2d'), S = 25;
+  for (let sy = 0; sy < 16; sy++) for (let sx = 0; sx < 16; sx++) {
+    ctx.fillStyle = ZONE_COLORS[T.zone[sy * 16 + sx]];
+    ctx.fillRect(sx * S, sy * S, S, S);
+  }
+  ctx.strokeStyle = 'rgba(0,0,0,.12)';
+  for (let i = 0; i <= 16; i++) { ctx.beginPath(); ctx.moveTo(i * S, 0); ctx.lineTo(i * S, 400); ctx.moveTo(0, i * S); ctx.lineTo(400, i * S); ctx.stroke(); }
+  ctx.strokeStyle = '#000'; ctx.lineWidth = 2; ctx.strokeRect(7 * S + 1, 7 * S + 1, S - 2, S - 2);
+  ctx.fillStyle = '#000'; ctx.font = '12px system-ui'; ctx.fillText('(7,7)', 7 * S + 1, 7 * S - 3);
+  legend(document.getElementById('zoneLegend'), [
+    ['#ffffff', 'center'], ['#e57373', 'axis: above'], ['#81c784', 'axis: below'], ['#64b5f6', 'axis: left'], ['#ffb74d', 'axis: right'],
+    ['#f4a3a3', 'diagonal slices (8 colors)'],
+  ]);
+  const out = document.getElementById('zoneReadout');
+  c.addEventListener('mousemove', (e) => {
+    const r = c.getBoundingClientRect();
+    const sx = Math.min(15, Math.floor((e.clientX - r.left) / S)), sy = Math.min(15, Math.floor((e.clientY - r.top) / S));
+    const z = T.zone[sy * 16 + sx];
+    out.textContent = `sx = ${sx}, sy = ${sy}  (offset from center: ${sx - 7 >= 0 ? '+' : ''}${sx - 7}, ${sy - 7 >= 0 ? '+' : ''}${sy - 7})\nzone ${z.toString(16)}: ${ZONE_NAMES[z]}`;
+  });
+})();
+
+/* ---------- 2. tile types ---------- */
+(function classes() {
+  const c = document.getElementById('classCanvas'), ctx = c.getContext('2d'), S = 34;
+  const map = PLAY_MAP_TEXT;
+  c.width = map[0].length * S; c.height = map.length * S;
+  for (let row = 0; row < map.length; row++) for (let col = 0; col < map[0].length; col++) {
+    const ch = map[row][col];
+    if (ch === '#') { ctx.fillStyle = TILE_COLORS['#']; }
+    else { ctx.fillStyle = CLASS_COLORS[tileClass(col, row)]; }
+    ctx.fillRect(col * S, row * S, S, S);
+    if (ch === '+') { ctx.fillStyle = TILE_COLORS['+']; ctx.fillRect(col * S + 6, row * S + 6, S - 12, S - 12); }
+    ctx.strokeStyle = 'rgba(0,0,0,.18)'; ctx.strokeRect(col * S + .5, row * S + .5, S - 1, S - 1);
+  }
+  legend(document.getElementById('classLegend'), [
+    [CLASS_COLORS[0], 'intersection'], [CLASS_COLORS[1], 'vertical corridor'], [CLASS_COLORS[2], 'horizontal corridor'],
+    ['#58586a', 'wall / pillar'], ['#b0b0a8', 'soft block (inner square)'],
+  ]);
+  const out = document.getElementById('classReadout');
+  c.addEventListener('mousemove', (e) => {
+    const r = c.getBoundingClientRect();
+    const col = Math.floor((e.clientX - r.left) / S), row = Math.floor((e.clientY - r.top) / S);
+    if (row < 0 || row >= map.length || col < 0 || col >= map[0].length) return;
+    if (map[row][col] === '#') { out.textContent = `tile (${col}, ${row}): wall or pillar`; return; }
+    out.textContent = `tile (${col}, ${row}): column ${col % 2 ? 'odd' : 'even'}, row ${row % 2 ? 'odd' : 'even'} → ${CLASS_NAMES[tileClass(col, row)]}` +
+      (map[row][col] === '+' ? '\n(this tile has a soft block on it)' : '');
+  });
+})();
+
+/* ---------- 3. direction table ---------- */
+(function dirTable() {
+  let cls = 0, din = 4;
+  const c = document.getElementById('dtCanvas'), ctx = c.getContext('2d'), S = 25;
+  const classBox = document.getElementById('dtClass'), inputBox = document.getElementById('dtInput');
+  const out = document.getElementById('dtReadout');
+  [0, 1, 2].forEach((k) => {
+    const b = document.createElement('button'); b.textContent = CLASS_NAMES[k]; b.dataset.k = k;
+    b.onclick = () => { cls = k; render(); }; classBox.appendChild(b);
+  });
+  const pad = [[7, '↖'], [0, '↑'], [1, '↗'], [6, '←'], [8, '·'], [2, '→'], [5, '↙'], [4, '↓'], [3, '↘']];
+  pad.forEach(([d, label]) => {
+    const b = document.createElement('button'); b.textContent = label; b.dataset.d = d;
+    if (d === 8) { b.disabled = true; b.style.visibility = 'hidden'; }
+    b.onclick = () => { din = d; render(); }; inputBox.appendChild(b);
+  });
+  function render() {
+    classBox.querySelectorAll('button').forEach((b) => b.classList.toggle('on', +b.dataset.k === cls));
+    inputBox.querySelectorAll('button').forEach((b) => b.classList.toggle('on', +b.dataset.d === din));
+    ctx.clearRect(0, 0, 400, 400);
+    for (let sy = 0; sy < 16; sy++) for (let sx = 0; sx < 16; sx++) {
+      const z = T.zone[sy * 16 + sx];
+      ctx.fillStyle = ZONE_COLORS[z]; ctx.globalAlpha = 0.45; ctx.fillRect(sx * S, sy * S, S, S); ctx.globalAlpha = 1;
+      const v = T.dir[cls][z * 8 + din];
+      drawArrow(ctx, sx * S + S / 2, sy * S + S / 2, v & 15, S, (v >> 4) ? '#e8710a' : '#1d1d1f', 1.6);
+    }
+    ctx.strokeStyle = '#000'; ctx.lineWidth = 2; ctx.strokeRect(7 * S + 1, 7 * S + 1, S - 2, S - 2);
+  }
+  c.addEventListener('mousemove', (e) => {
+    const r = c.getBoundingClientRect();
+    const sx = Math.min(15, Math.floor((e.clientX - r.left) / S)), sy = Math.min(15, Math.floor((e.clientY - r.top) / S));
+    const z = T.zone[sy * 16 + sx], v = T.dir[cls][z * 8 + din];
+    let s = `${CLASS_NAMES[cls]}, input ${DIR_NAMES[din]}, pixel (${sx}, ${sy}), zone ${z.toString(16)} (${ZONE_NAMES[z]})\n→ moves ${DIR_NAMES[v & 15]}`;
+    if (v >> 4) s += `, but only if the ${DIR_NAMES[v >> 4]} neighbor is free (otherwise: stop)`;
+    out.textContent = s;
+  });
+  render();
+})();
+
+/* ---------- 4. push-back figures ---------- */
+(function pushFigures() {
+  const box = document.getElementById('pushFigures');
+  const cases = [
+    [0, 0xAA, 'Intersection: the diagonal neighbors are pillars → the diamond, plus the two center lines that lead out of the tile.'],
+    [1, 0xEE, 'Vertical corridor: left and right are pillars → only the vertical center line is allowed.'],
+    [2, 0xBB, 'Horizontal corridor: above and below are pillars → only the horizontal center line is allowed.'],
+  ];
+  const S = 13, P = 16 * S;
+  for (const [cls, mask, caption] of cases) {
+    const fig = document.createElement('figure');
+    const c = document.createElement('canvas'); c.width = P * 1.5; c.height = P * 1.5;
+    const ctx = c.getContext('2d');
+    const off = P * 0.25;
+    const k = P * 0.25 / 16;
+    for (let n = 0; n < 8; n++) {
+      const [dx, dy] = VEC[n];
+      ctx.fillStyle = (mask >> n) & 1 ? '#58586a' : '#38983a';
+      ctx.fillRect(off + dx * P, off + dy * P, P, P);
+    }
+    for (let sy = 0; sy < 16; sy++) for (let sx = 0; sx < 16; sx++) {
+      let cx = 0, cy = 0;
+      if (mask & 0x01) cy = Math.max(0, 7 - sy);
+      if (cy === 0 && (mask & 0x10)) cy = Math.min(0, 7 - sy);
+      if (mask & 0x04) cx = Math.min(0, 7 - sx);
+      if (cx === 0 && (mask & 0x40)) cx = Math.max(0, 7 - sx);
+      if (cls === 0 && cx === 0 && cy === 0) [cx, cy] = T.corner[sy * 16 + sx];
+      const allowed = cx === 0 && cy === 0;
+      ctx.fillStyle = allowed ? '#c8f7c5' : '#2c6e2e';
+      ctx.fillRect(off + sx * S, off + sy * S, S, S);
+      if (!allowed && (sx + sy) % 2 === 0) {
+        const len = Math.hypot(cx, cy), ux = cx / len, uy = cy / len;
+        const x0 = off + sx * S + S / 2, y0 = off + sy * S + S / 2;
+        ctx.strokeStyle = '#ffeb3b'; ctx.lineWidth = 1.3;
+        ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x0 + ux * S * 0.8, y0 + uy * S * 0.8); ctx.stroke();
+      }
+    }
+    ctx.strokeStyle = '#000'; ctx.lineWidth = 1.5; ctx.strokeRect(off + 7 * S, off + 7 * S, S, S);
+    fig.appendChild(c);
+    const cap = document.createElement('figcaption'); cap.textContent = caption; fig.appendChild(cap);
+    box.appendChild(fig);
+  }
+})();
+
+/* ---------- 6. timing table and masks ---------- */
+(function timingAndMasks() {
+  const standard = ['#########', '#.......#', '#.#.#.#.#', '#.......#', '#.#.#.#.#', '#.......#', '#########'];
+  const down = { down: true };
+  function ticks(model, d, shape) {
+    let x = 23 + d, y = 23;
+    const body = { x, y, acc: 0, lastAxis: 0 };
+    for (let t = 1; t <= 80; t++) {
+      if (model === 'original') { const r = tick(standard, x, y, down); x = r.end.x; y = r.end.y; }
+      else { shapeTick(standard, body, down, { speed: 256, nudge: 6, shape, center: false }); x = body.x; y = body.y; }
+      if (y >= 39) return t;
+    }
+    return '–';
+  }
+  const rows = [['Original', 'original'], ['Octagon', 'octagon'], ['Diamond', 'diamond'], ['Circle', 'circle'], ['Box', 'box']];
+  let html = '<table class="trace"><tr><td>d (px)</td>' + [...Array(17).keys()].map((d) => `<td>${d}</td>`).join('') + '</tr>';
+  for (const [label, key] of rows) {
+    html += `<tr><td>${label}</td>` + [...Array(17).keys()].map((d) => `<td>${ticks(key === 'original' ? 'original' : 'shape', d, key)}</td>`).join('') + '</tr>';
+  }
+  document.getElementById('timingTable').innerHTML = html + '</table>';
+
+  const c = document.getElementById('maskCanvas'), ctx = c.getContext('2d'), P = 5, G = 16 * P + 18;
+  c.width = G * 4; c.height = 16 * P + 22;
+  ['box', 'octagon', 'diamond', 'circle'].forEach((shape, k) => {
+    const mask = MASKS[shape];
+    for (let j = 0; j < 16; j++) for (let i = 0; i < 16; i++) {
+      ctx.fillStyle = (mask[j] >> i) & 1 ? '#1a73e8' : '#e8eaed';
+      ctx.fillRect(k * G + i * P, j * P, P - 1, P - 1);
+    }
+    ctx.fillStyle = '#1d1d1f'; ctx.font = '12px system-ui'; ctx.fillText(shape, k * G, 16 * P + 15);
+  });
+})();
+
+/* ---------- 5. open-area comparison ---------- */
+(function openComparison() {
+  const map = MAPS.open.slice(0, 4).map((r) => r.replace('+', '.')).concat(['###########']);
+  const c = document.getElementById('openCanvas'), ctx = c.getContext('2d'), S = 4;
+  c.width = map[0].length * 16 * S; c.height = map.length * 16 * S;
+  for (let row = 0; row < map.length; row++) for (let col = 0; col < map[0].length; col++) {
+    ctx.fillStyle = TILE_COLORS[map[row][col]]; ctx.fillRect(col * 16 * S, row * 16 * S, 16 * S, 16 * S);
+    ctx.strokeStyle = 'rgba(0,0,0,.15)'; ctx.strokeRect(col * 16 * S + .5, row * 16 * S + .5, 16 * S - 1, 16 * S - 1);
+  }
+  const starts = [[16 * 3 + 7, 16 * 2 + 7], [16 * 3 + 7, 16 * 2 + 2]];
+  const right = { right: true };
+  for (const [fn, color, width, dash] of [[genericTick, '#1a73e8', 5, []], [tick, '#d93025', 2.5, [6, 4]]]) {
+    for (const [sx, sy] of starts) {
+      let x = sx, y = sy;
+      ctx.strokeStyle = color; ctx.lineWidth = width; ctx.setLineDash(dash);
+      ctx.beginPath(); ctx.moveTo((x + 0.5) * S, (y + 0.5) * S);
+      for (let i = 0; i < 70; i++) {
+        const r = fn(map, x, y, right); x = r.end.x; y = r.end.y;
+        ctx.lineTo((x + 0.5) * S, (y + 0.5) * S);
+      }
+      ctx.stroke();
+    }
+  }
+  ctx.setLineDash([]);
+  for (const [sx, sy] of starts) { ctx.fillStyle = '#000'; ctx.fillRect(sx * S - 2, sy * S - 2, S + 4, S + 4); }
+})();
+
+/* ---------- 6. playground ---------- */
+(function playground() {
+  const S = 4;
+  const BITS = [8, 9, 1, 5, 4, 6, 2, 10, 0];
+  let rules = 'shape', mapName = 'standard';
+  const settings = { shape: 'octagon', nudge: 6, center: false, speed: 256, radius: 7.99 };
+  const SPEEDS = [[224, '0.875'], [256, '1.0'], [288, '1.125'], [320, '1.25'], [352, '1.375'], [384, '1.5'], [512, '2.0']];
+  let body = null;
+  let map, x, y, trail, held, paused = false, tps = 60, acc = 0, last = null, lastInfo = null, scenario = null;
+  const c = document.getElementById('playCanvas'), ctx = c.getContext('2d');
+  const mini = document.getElementById('miniCanvas'), mctx = mini.getContext('2d');
+  const table = document.getElementById('traceTable');
+  const runTick = (m, px, py, buttons) => (rules === 'generic' ? genericTick : tick)(m, px, py, buttons);
+  const resetBody = () => { body = { x, y, acc: 0, lastAxis: 0 }; };
+
+  function reset() {
+    map = MAPS[mapName].map((r) => r.split(''));
+    x = 16 * 1 + 7; y = 16 * 1 + 7; trail = []; held = {}; lastInfo = null; scenario = null;
+    resetBody();
+  }
+  reset();
+  c.width = map[0].length * 16 * S; c.height = map.length * 16 * S;
+
+  function choice(boxId, options, get, set) {
+    const box = document.getElementById(boxId);
+    for (const [value, label] of options) {
+      const b = document.createElement('button'); b.textContent = label; b.dataset.value = value;
+      b.onclick = () => { set(value); refresh(); };
+      box.appendChild(b);
+    }
+    function refresh() { box.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.value === get())); }
+    refresh();
+    return refresh;
+  }
+  const refreshRules = choice('rulesBox', [['original', 'Original (odd/even)'], ['generic', 'Option A (neighbors)'], ['shape', 'New: shape + 3 tries']],
+    () => rules, (v) => { rules = v; lastInfo = null; resetBody(); document.getElementById('shapeControls').style.display = v === 'shape' ? '' : 'none'; });
+  choice('shapeBox', [['octagon', 'Octagon'], ['box', 'Box'], ['diamond', 'Diamond'], ['circle', 'Circle'], ['raylibCircle', 'Circle (raylib)']], () => settings.shape, (v) => { settings.shape = v; });
+  const nudgeInput = document.getElementById('nudge');
+  nudgeInput.oninput = () => { settings.nudge = +nudgeInput.value; document.getElementById('nudgeLabel').textContent = nudgeInput.value; };
+  document.getElementById('center').onchange = (e) => { settings.center = e.target.checked; };
+  const speedSelect = document.getElementById('speedLevel');
+  for (const [value, label] of SPEEDS) { const o = document.createElement('option'); o.value = value; o.textContent = label + ' px/tick'; if (value === 256) o.selected = true; speedSelect.appendChild(o); }
+  speedSelect.onchange = () => { settings.speed = +speedSelect.value; };
+  const refreshMap = choice('mapBox', [['standard', 'Standard'], ['open', 'Open area'], ['mixed', 'Mixed']], () => mapName, (v) => { mapName = v; reset(); });
+
+  const keymap = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', w: 'up', s: 'down', a: 'left', d: 'right', W: 'up', S: 'down', A: 'left', D: 'right' };
+  window.addEventListener('keydown', (e) => {
+    const k = keymap[e.key]; if (!k) return;
+    e.preventDefault();
+    held[k] = true; scenario = null;
+    if (paused) step(Object.assign({}, held));
+  });
+  window.addEventListener('keyup', (e) => { const k = keymap[e.key]; if (k) held[k] = false; });
+  window.addEventListener('blur', () => { held = {}; });
+
+  document.getElementById('pauseBtn').onclick = (e) => { paused = !paused; e.target.textContent = paused ? 'Resume' : 'Pause'; e.target.classList.toggle('on', paused); };
+  document.getElementById('resetBtn').onclick = () => reset();
+  const speed = document.getElementById('speed');
+  speed.oninput = () => { tps = +speed.value; document.getElementById('speedLabel').textContent = tps; };
+
+  const scenarios = [
+    ['Down, centered', 'standard', 1, 1, 0, 0, ['down']], ['Down, 5 px right', 'standard', 1, 1, 5, 0, ['down']],
+    ['Down, 8 px right', 'standard', 1, 1, 8, 0, ['down']], ['Down, 12 px right', 'standard', 1, 1, 12, 0, ['down']],
+    ['Down, 13 px right (stuck)', 'standard', 1, 1, 13, 0, ['down']], ['Down + Right', 'standard', 1, 1, 0, 0, ['down', 'right']],
+    ['Open area: Right from lane', 'open', 3, 2, 0, 0, ['right']], ['Open area: Right, 5 px above lane', 'open', 3, 2, 0, -5, ['right']],
+    ['Open area: Down + Right', 'open', 1, 1, 0, 0, ['down', 'right']],
+  ];
+  const scBox = document.getElementById('scenarios');
+  for (const [label, mapKey, col, row, dx, dy, buttons] of scenarios) {
+    const b = document.createElement('button'); b.textContent = label;
+    b.onclick = () => {
+      mapName = mapKey; refreshMap(); reset();
+      x = col * 16 + 7 + dx; y = row * 16 + 7 + dy; resetBody();
+      scenario = { buttons: Object.fromEntries(buttons.map((k) => [k, true])), ticks: 45 };
+      tps = 20; speed.value = 20; document.getElementById('speedLabel').textContent = 20;
+      if (paused) document.getElementById('pauseBtn').click();
+    };
+    scBox.appendChild(b);
+  }
+
+  c.addEventListener('click', (e) => {
+    const r = c.getBoundingClientRect();
+    const col = Math.floor((e.clientX - r.left) / (16 * S)), row = Math.floor((e.clientY - r.top) / (16 * S));
+    if (map[row] && (map[row][col] === '.' || map[row][col] === '+')) {
+      if (col === (x >> 4) && row === (y >> 4)) return;
+      map[row][col] = map[row][col] === '.' ? '+' : '.';
+    }
+  });
+  c.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    const r = c.getBoundingClientRect();
+    const px = Math.floor((e.clientX - r.left) / S), py = Math.floor((e.clientY - r.top) / S);
+    if (map[py >> 4] && map[py >> 4][px >> 4] === '.') { x = px; y = py; trail = []; resetBody(); }
+  });
+
+  function step(buttons) {
+    let info;
+    if (rules === 'shape') {
+      const before = { x: body.x, y: body.y };
+      info = shapeTick(map, body, buttons, settings);
+      info.start = before; info.end = { x: body.x, y: body.y }; info.din = inputDir(buttons);
+    } else {
+      info = runTick(map, x, y, buttons);
+    }
+    info.buttons = buttons; info.rules = rules;
+    lastInfo = info;
+    if (info.end.x !== x || info.end.y !== y) { trail.push([x, y]); if (trail.length > 400) trail.shift(); }
+    x = info.end.x; y = info.end.y;
+    if (rules !== 'shape') resetBody();
+  }
+
+  function frame(now) {
+    if (last === null) last = now;
+    const dt = Math.min(0.25, (now - last) / 1000); last = now;
+    if (!paused) {
+      acc += dt * tps;
+      while (acc >= 1) {
+        acc -= 1;
+        if (scenario) { step(scenario.buttons); if (--scenario.ticks <= 0) scenario = null; }
+        else step(held);
+      }
+    }
+    draw();
+    requestAnimationFrame(frame);
+  }
+
+  function draw() {
+    ctx.clearRect(0, 0, c.width, c.height);
+    for (let row = 0; row < map.length; row++) for (let col = 0; col < map[0].length; col++) {
+      ctx.fillStyle = TILE_COLORS[map[row][col]];
+      ctx.fillRect(col * 16 * S, row * 16 * S, 16 * S, 16 * S);
+      ctx.strokeStyle = 'rgba(0,0,0,.15)'; ctx.strokeRect(col * 16 * S + .5, row * 16 * S + .5, 16 * S - 1, 16 * S - 1);
+    }
+    const col = x >> 4, row = y >> 4;
+    ctx.strokeStyle = 'rgba(255,255,255,.75)'; ctx.lineWidth = 2; ctx.strokeRect(col * 16 * S + 1, row * 16 * S + 1, 16 * S - 2, 16 * S - 2);
+    ctx.fillStyle = 'rgba(255,255,255,.18)'; ctx.fillRect((col * 16 + 7) * S, row * 16 * S, S, 16 * S); ctx.fillRect(col * 16 * S, (row * 16 + 7) * S, 16 * S, S);
+    ctx.fillStyle = 'rgba(255,255,255,.55)';
+    for (const [tx, ty] of trail) ctx.fillRect(tx * S + 1, ty * S + 1, S - 2, S - 2);
+    if (document.getElementById('spriteBox').checked) {
+      ctx.setLineDash([5, 4]); ctx.strokeStyle = 'rgba(0,0,0,.6)'; ctx.lineWidth = 1.5;
+      ctx.strokeRect((x - 8) * S, (y - 18) * S, 16 * S, 24 * S); ctx.setLineDash([]);
+    }
+    const cxp = (x + 0.5) * S, cyp = (y + 0.5) * S;
+    ctx.strokeStyle = '#ffeb3b'; ctx.lineWidth = 2;
+    if (rules === 'shape' && settings.shape === 'raylibCircle') {
+      ctx.beginPath(); ctx.arc((x + 1) * S, (y + 1) * S, settings.radius * S, 0, Math.PI * 2); ctx.stroke();
+    } else if (rules === 'shape') {
+      const mask = MASKS[settings.shape];
+      const on = (i, j) => i >= 0 && i < 16 && j >= 0 && j < 16 && ((mask[j] >> i) & 1);
+      ctx.beginPath();
+      for (let j = 0; j < 16; j++) for (let i = 0; i < 16; i++) {
+        if (!on(i, j)) continue;
+        const px = (x - 7 + i) * S, py = (y - 7 + j) * S;
+        if (!on(i, j - 1)) { ctx.moveTo(px, py); ctx.lineTo(px + S, py); }
+        if (!on(i, j + 1)) { ctx.moveTo(px, py + S); ctx.lineTo(px + S, py + S); }
+        if (!on(i - 1, j)) { ctx.moveTo(px, py); ctx.lineTo(px, py + S); }
+        if (!on(i + 1, j)) { ctx.moveTo(px + S, py); ctx.lineTo(px + S, py + S); }
+      }
+      ctx.stroke();
+    } else {
+      ctx.beginPath(); ctx.moveTo(cxp, cyp - 8 * S); ctx.lineTo(cxp + 8 * S, cyp); ctx.lineTo(cxp, cyp + 8 * S); ctx.lineTo(cxp - 8 * S, cyp); ctx.closePath(); ctx.stroke();
+    }
+    ctx.fillStyle = '#e53935'; ctx.fillRect(x * S - 1, y * S - 1, S + 2, S + 2);
+    drawMini();
+    drawTrace();
+  }
+
+  function currentButtons() {
+    if (scenario) return scenario.buttons;
+    if (lastInfo && lastInfo.buttons) return lastInfo.buttons;
+    return held;
+  }
+
+  function drawMini() {
+    const M = 12;
+    const buttons = currentButtons();
+    const din = inputDir(buttons);
+    const col = x >> 4, row = y >> 4;
+    mctx.clearRect(0, 0, 192, 192);
+    for (let sy = 0; sy < 16; sy++) for (let sx = 0; sx < 16; sx++) {
+      const z = T.zone[sy * 16 + sx];
+      mctx.globalAlpha = 0.5; mctx.fillStyle = ZONE_COLORS[z]; mctx.fillRect(sx * M, sy * M, M, M); mctx.globalAlpha = 1;
+      if (din === 8) continue;
+      const px = col * 16 + sx, py = row * 16 + sy;
+      let dir, special;
+      if (rules === 'shape') {
+        if (!bodyFitsAt(map, px, py, settings)) { mctx.fillStyle = 'rgba(0,0,0,.28)'; mctx.fillRect(sx * M, sy * M, M, M); continue; }
+        const ix = (buttons.right ? 1 : 0) - (buttons.left ? 1 : 0), iy = (buttons.down ? 1 : 0) - (buttons.up ? 1 : 0);
+        const s = shapeStep(map, { x: px, y: py, acc: 0, lastAxis: body.lastAxis }, ix, iy, settings);
+        dir = VEC.findIndex(([vx, vy]) => vx === s.dx && vy === s.dy);
+        special = !!s.corner || !!s.center;
+      } else if (rules === 'generic') { const d = genericDecide(map, px, py, din); dir = d.dir; special = d.slide; }
+      else { const i = tick(map, px, py, buttons); dir = i.dir; special = !!i.flag; }
+      drawArrow(mctx, sx * M + M / 2, sy * M + M / 2, dir, M, special ? '#e8710a' : '#444', 1);
+    }
+    mctx.strokeStyle = '#000'; mctx.lineWidth = 1.5; mctx.strokeRect(7 * M, 7 * M, M, M);
+    mctx.fillStyle = '#e53935'; mctx.fillRect((x & 15) * M + 2, (y & 15) * M + 2, M - 4, M - 4);
+  }
+
+  function drawTrace() {
+    const col = x >> 4, row = y >> 4;
+    const zone = T.zone[(y & 15) * 16 + (x & 15)];
+    const blockedNames = neighborBlocked(map, col, row).map((b, n) => (b ? DIR_NAMES[n] : null)).filter(Boolean);
+    const rows = [];
+    rows.push(['Rules', rules === 'shape' ? `New: ${settings.shape === 'raylibCircle' ? 'raylib circle (r 7.99)' : settings.shape} body, nudge reach ${settings.nudge} px${settings.center ? ', lane centering' : ''}`
+      : rules === 'generic' ? 'Option A (real neighbors)' : 'Original (odd/even shortcut)']);
+    rows.push(['Position', `x = ${x}, y = ${y}`]);
+    rows.push(['Tile', `(${col}, ${row})` + (rules === 'original' ? ` — the game thinks: ${CLASS_NAMES[tileClass(col, row)]}` : '')]);
+    rows.push(['Blocked neighbors', blockedNames.length ? blockedNames.join(', ') : 'none']);
+    rows.push(['Inside the tile', `(${x & 15}, ${y & 15}) → zone ${zone.toString(16)}: ${ZONE_NAMES[zone]}`]);
+    if (lastInfo) {
+      const i = lastInfo;
+      const pressed = Object.keys(i.buttons).filter((k) => i.buttons[k]).join(' + ') || 'nothing';
+      rows.push(['<b>Last tick</b>', '']);
+      rows.push(['Input', `${pressed} → ${DIR_NAMES[i.din]}`]);
+      if (i.rules === 'shape') {
+        rows.push(['Decision', `${i.rule}` + (i.steps > 1 ? ` (${i.steps} pixel steps this tick)` : '')]);
+        rows.push(['Result', `(${i.end.x}, ${i.end.y})`]);
+        table.innerHTML = rows.map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join('');
+        return;
+      } else if (i.rules === 'generic') {
+        rows.push(['Rule', `${i.rule} → ${DIR_NAMES[i.dir]}`]);
+      } else if (i.din !== 8) {
+        let t = `${CLASS_NAMES[i.start.cls]} × zone ${i.zone.toString(16)} × ${DIR_NAMES[i.din]} → ${DIR_NAMES[i.tableOut & 15]}`;
+        if (i.flag) t += `<br>needs ${DIR_NAMES[i.flag]} neighbor free: ` + (i.flagBlocked ? `<span class="bad">blocked → ${i.fallback ? 'fallback ' + DIR_NAMES[i.dir] : 'stop'}</span>` : '<span class="ok">free</span>');
+        rows.push(['Direction table', t]);
+      }
+      rows.push(['Move', `${DIR_NAMES[i.dir]} → (${i.tentative.x}, ${i.tentative.y})`]);
+      rows.push(['Push-back', i.push.cx || i.push.cy ? `<span class="bad">(${i.push.cx > 0 ? '+' : ''}${i.push.cx}, ${i.push.cy > 0 ? '+' : ''}${i.push.cy})</span> because ${i.push.reasons.join(', ')}` : '<span class="ok">none</span>']);
+      rows.push(['Result', `(${i.end.x}, ${i.end.y})`]);
+    }
+    table.innerHTML = rows.map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join('');
+  }
+
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

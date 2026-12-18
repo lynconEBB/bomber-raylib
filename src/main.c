@@ -1,3 +1,4 @@
+#include <math.h>
 #include "raylib.h"
 
 #include "grid.h"
@@ -36,23 +37,32 @@ static Rectangle fit_rect(float contentWidth, float contentHeight, Rectangle bou
     return (Rectangle){ desiredX, desiredY, desiredWidth, desiredHeight };
 }
 
-static void draw_game(RenderTexture2D arena)
+static void draw_game(const Scene *scene)
 {
     Rectangle window = { 0, 0, (float)GetScreenWidth(), (float)GetScreenHeight() };
     Rectangle screen = fit_rect(ASPECT_WIDTH, ASPECT_HEIGHT, window);
     DrawRectangleRec(screen, PANEL_COLOR);
 
-    float arenaWidth = (float)arena.texture.width;
-    float arenaHeight = (float)arena.texture.height;
-    DrawTexturePro(
-        arena.texture,
-        // Negative height: render textures are stored upside down (OpenGL).
-        (Rectangle){ 0, 0, arenaWidth, -arenaHeight },
-        fit_rect(arenaWidth, arenaHeight, screen),
-        (Vector2){ 0, 0 },
-        0,
-        WHITE
+    float arena_width = (float)(scene->tilemap.width * TILE_SIZE);
+    float arena_height = (float)(scene->tilemap.height * TILE_SIZE);
+    Rectangle arena_rect = fit_rect(arena_width, arena_height, screen);
+
+    Camera2D camera = {
+        .offset = { arena_rect.x, arena_rect.y },
+        .target = { 0, 0 },
+        .zoom = arena_rect.width / arena_width,
+    };
+
+    BeginScissorMode(
+        (int)floorf(arena_rect.x),
+        (int)floorf(arena_rect.y),
+        (int)ceilf(arena_rect.width),
+        (int)ceilf(arena_rect.height)
     );
+        BeginMode2D(camera);
+            scene_draw(scene);
+        EndMode2D();
+    EndScissorMode();
 }
 
 
@@ -63,13 +73,8 @@ int main(void)
         return 1;
     }
 
-    SetConfigFlags(FLAG_WINDOW_RESIZABLE);
+    SetConfigFlags(FLAG_WINDOW_RESIZABLE | FLAG_MSAA_4X_HINT);
     InitWindow(WINDOW_WIDTH, WINDOW_HEIGHT, "BomberC");
-
-    RenderTexture2D arena = LoadRenderTexture(
-        grid_cell_to_px(scene.tilemap.width),
-        grid_cell_to_px(scene.tilemap.height)
-    );
 
     Input input = { 0 };
     double previous_time = GetTime();
@@ -89,19 +94,13 @@ int main(void)
             accumulator -= TICK_PERIOD_SECONDS;
         }
 
-        BeginTextureMode(arena);
-            ClearBackground(MAGENTA);
-            scene_draw(&scene);
-        EndTextureMode();
-
         BeginDrawing();
             ClearBackground(BLACK);
-            draw_game(arena);
+            draw_game(&scene);
             DrawFPS(10, 10);
         EndDrawing();
     }
 
-    UnloadRenderTexture(arena);
     CloseWindow();
 
     return 0;

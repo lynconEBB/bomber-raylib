@@ -9,10 +9,15 @@
 #define GRID_MAX_H 32
 
 typedef struct {
-    int16_t x, y;
-} GridPos;
+    int32_t x, y;
+} Vector2Int;
 
-int32_t grid_cell_to_px(int16_t cell);
-int32_t grid_cell_center_px(int16_t cell);
-int16_t grid_px_to_cell(int32_t px);
-Rectangle grid_cell_to_rec(GridPos cell);
+Vector2 grid_cell_to_px(Vector2Int cell);
+Vector2 grid_cell_to_px_center(Vector2Int cell);
+
+Vector2Int grid_px_to_cell(Vector2 px);
+Vector2 grid_px_to_cell_px(Vector2 px);
+Vector2 grid_px_to_center_px(Vector2 px);
+
+Rectangle grid_cell_to_rect(Vector2Int cell);
+Rectangle grid_px_to_cell_rect(Vector2 px);

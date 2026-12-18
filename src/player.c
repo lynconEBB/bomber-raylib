@@ -1,73 +1,162 @@
 #include "player.h"
+
+#include <math.h>
+#include <stdbool.h>
+#include <stdint.h>
+
 #include "entity.h"
+#include "grid.h"
 #include "input.h"
 #include "raylib.h"
-#include "grid.h"
 #include "tilemap.h"
-#include <stdint.h>
-#include <stdio.h>
-#include <stdlib.h>
 
-#define PLAYER_START_SPEED 10
+#define PLAYER_START_SPEED 1.0f
+#define PLAYER_SUBSTEPS 4
+#define PLAYER_STEP_SIZE (1.0f / PLAYER_SUBSTEPS)
+#define PLAYER_DIAGONAL_STEP_COST (PLAYER_STEP_SIZE * 1.41421356f)
+// Pair of (1 nudge + 1 forward) moves sqrt(2)*STEP_SIZE; charging (sqrt(2)-1) keeps 100% speed around corners.
+#define PLAYER_CORNER_NUDGE_COST (PLAYER_STEP_SIZE * 0.41421356f)
+#define PLAYER_CORNER_THRESHOLD 4.0f
 
-Entity player_create(int16_t x, int16_t y)
+typedef struct {
+    int assist;
+    bool is_corner_nudge;
+} StepResult;
+
+Entity player_create(Vector2Int cell)
 {
-    return (Entity) {
+    return (Entity){
         .kind = ENTITY_PLAYER,
-        .x = (int16_t)grid_cell_center_px(x),
-        .y = (int16_t)grid_cell_center_px(y)
+        .pos = grid_cell_to_px_center(cell),
     };
 }
 
-void player_draw(const Entity* entity) 
+void player_draw(const Entity *entity)
 {
-    DrawCircleLinesV((Vector2){ (float)entity->x, (float)entity->y }, PLAYER_BODY_RADIUS, WHITE);
-    DrawRectangle(entity->x - 1, entity->y - 1, 2, 2, WHITE);
-    DrawRectangleLinesEx(grid_cell_to_rec(entity->dia),2, BLUE);
-    DrawRectangleLinesEx(grid_cell_to_rec(entity->front),2, BLUE);
+    DrawCircleLinesV(entity->pos, PLAYER_BODY_RADIUS, WHITE);
+    DrawRectangleV((Vector2){ entity->pos.x - 1.0f, entity->pos.y - 1.0f }, (Vector2){ 2.0f, 2.0f }, WHITE);
 }
 
-static int sign(int value)
+static int sign(float value)
 {
-    return (value > 0) - (value < 0);
+    return (value > 0.0f) - (value < 0.0f);
 }
 
-void player_tick(Entity* entity, Tilemap* tilemap, uint8_t buttons)
+static Axis opposite_axis(Axis axis)
 {
-    int8_t moveX = 0;
-    int8_t moveY = 0;
-    if (buttons & BUTTON_LEFT)
-         moveX -= 1;
-    if (buttons & BUTTON_RIGHT)
-        moveX += 1;
-    if (buttons & BUTTON_UP)
-        moveY -= 1;
-    if (buttons & BUTTON_DOWN)
-        moveY += 1;
+    return (axis == AXIS_X) ? AXIS_Y : AXIS_X;
+}
 
-    if (moveX == 0 && moveY == 0)
-        return;
-
-    int16_t cellX = grid_px_to_cell(entity->x);
-    int16_t cellY = grid_px_to_cell(entity->y);
-    int32_t cellCenterX = grid_cell_center_px(cellX);
-    int32_t cellCenterY = grid_cell_center_px(cellY);
-
-    int32_t diffY = entity->y - cellCenterY ;
-    if (diffY == 0)
-        diffY = 1;
-
-    GridPos frontCell = {cellX + moveX, cellY};
-    bool frontBlocked = tilemap_is_circle_colliding_cell(tilemap, (Vector2){entity->x + moveX, entity->y}, PLAYER_BODY_RADIUS, frontCell);
-
-    if (abs(diffY) > 4) {
+static StepResult step_axis(Entity *entity, const Tilemap *tilemap, Axis axis, int dir, bool allow_corner_nudge, bool allow_lane_slide)
+{
+    if (dir == 0) {
+        return (StepResult){ 0 };
     }
 
-    GridPos diagonalCell = {cellX + moveX, cellY + sign(diffY)};
-    bool diagonalBlocked = tilemap_is_circle_colliding_cell(tilemap, (Vector2){entity->x + moveX, entity->y}, PLAYER_BODY_RADIUS, diagonalCell);
-    entity->dia = diagonalCell;
-    entity->front = frontCell;
+    Vector2Int cell = grid_px_to_cell(entity->pos);
+    Vector2 cell_center = grid_cell_to_px_center(cell);
 
-    entity->x += moveX;
-    entity->y += moveY;
+    float perp_diff = (axis == AXIS_X) ? (entity->pos.y - cell_center.y) : (entity->pos.x - cell_center.x);
+    int perp_side = sign(perp_diff);
+
+    float delta = (float)dir * PLAYER_STEP_SIZE;
+    Vector2 next_pos = entity->pos;
+    Vector2Int front_cell = cell;
+    Vector2Int diagonal_cell = cell;
+
+    if (axis == AXIS_X) {
+        next_pos.x += delta;
+        front_cell.x += dir;
+        diagonal_cell.x += dir;
+        diagonal_cell.y += perp_side;
+    } else {
+        next_pos.y += delta;
+        front_cell.y += dir;
+        diagonal_cell.y += dir;
+        diagonal_cell.x += perp_side;
+    }
+
+    bool front_blocked = tilemap_is_circle_colliding_cell(tilemap, next_pos, PLAYER_BODY_RADIUS, front_cell);
+    bool diagonal_blocked = (perp_side != 0) && tilemap_is_circle_colliding_cell(tilemap, next_pos, PLAYER_BODY_RADIUS, diagonal_cell);
+
+    if (!front_blocked && !diagonal_blocked) {
+        entity->pos = next_pos;
+        return (StepResult){ 0 };
+    }
+
+    // Front is open, only clipping the diagonal corner: nudge back toward cell center.
+    if (allow_corner_nudge && !front_blocked && diagonal_blocked) {
+        return (StepResult){ .assist = -perp_side, .is_corner_nudge = true };
+    }
+
+    // Front is blocked, diagonal lane is open: slide toward it if past the threshold.
+    if (allow_lane_slide && front_blocked && !tilemap_is_solid(tilemap, diagonal_cell) && fabsf(perp_diff) >= PLAYER_CORNER_THRESHOLD) {
+        return (StepResult){ .assist = perp_side, .is_corner_nudge = false };
+    }
+
+    return (StepResult){ 0 };
+}
+
+void player_tick(Entity *entity, Tilemap *tilemap, uint8_t buttons)
+{
+    int move[2] = {
+        [AXIS_X] = ((buttons & BUTTON_RIGHT) != 0) - ((buttons & BUTTON_LEFT) != 0),
+        [AXIS_Y] = ((buttons & BUTTON_DOWN)  != 0) - ((buttons & BUTTON_UP)   != 0),
+    };
+
+    if (move[AXIS_X] == 0 && move[AXIS_Y] == 0) {
+        entity->move_remainder = 0.0f;
+        return;
+    }
+
+    Vector2Int start_cell = grid_px_to_cell(entity->pos);
+    Vector2 start_center = grid_cell_to_px_center(start_cell);
+    float progress_x = (entity->pos.x - start_center.x) * (float)move[AXIS_X];
+    float progress_y = (entity->pos.y - start_center.y) * (float)move[AXIS_Y];
+
+    Axis first = (progress_y != progress_x)
+        ? (progress_y > progress_x ? AXIS_Y : AXIS_X)
+        : opposite_axis(entity->last_axis);
+    Axis second = opposite_axis(first);
+
+    entity->move_remainder += PLAYER_START_SPEED;
+
+    while (entity->move_remainder >= PLAYER_STEP_SIZE) {
+        Vector2 before = entity->pos;
+        bool corner_nudge = false;
+
+        StepResult res = step_axis(entity, tilemap, first, move[first], true, move[second] == 0);
+        if (res.assist != 0) {
+            step_axis(entity, tilemap, second, res.assist, false, false);
+            corner_nudge = res.is_corner_nudge;
+        } else {
+            res = step_axis(entity, tilemap, second, move[second], move[first] == 0, move[first] == 0);
+            if (res.assist != 0) {
+                step_axis(entity, tilemap, first, res.assist, false, false);
+                corner_nudge = res.is_corner_nudge;
+            }
+        }
+
+        bool moved_x = (entity->pos.x != before.x);
+        bool moved_y = (entity->pos.y != before.y);
+        if (moved_x && moved_y) {
+            entity->move_remainder -= PLAYER_DIAGONAL_STEP_COST;
+        } else if (moved_x || moved_y) {
+            entity->move_remainder -= corner_nudge ? PLAYER_CORNER_NUDGE_COST : PLAYER_STEP_SIZE;
+        } else {
+            entity->move_remainder = 0.0f;
+            break;
+        }
+    }
+
+    Vector2Int end_cell = grid_px_to_cell(entity->pos);
+    if (move[AXIS_X] != 0 && move[AXIS_Y] == 0) {
+        entity->last_axis = AXIS_X;
+    } else if (move[AXIS_Y] != 0 && move[AXIS_X] == 0) {
+        entity->last_axis = AXIS_Y;
+    } else if (end_cell.x != start_cell.x && end_cell.y == start_cell.y) {
+        entity->last_axis = AXIS_X;
+    } else if (end_cell.y != start_cell.y && end_cell.x == start_cell.x) {
+        entity->last_axis = AXIS_Y;
+    }
 }

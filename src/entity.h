@@ -1,7 +1,9 @@
 #pragma once
 
-#include "grid.h"
 #include <stdint.h>
+
+#include "grid.h"
+#include "raylib.h"
 
 typedef enum : uint8_t {
     ENTITY_NONE,
@@ -15,7 +17,7 @@ typedef enum : uint8_t {
 
 typedef struct {
     EntityKind kind;
-    int16_t x, y;
-    GridPos dia;
-    GridPos front;
+    Vector2 pos;
+    float move_remainder;
+    Axis last_axis;
 } Entity;
