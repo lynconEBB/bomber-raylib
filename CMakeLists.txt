@@ -20,5 +20,6 @@ add_executable(bomber
     src/entity.c
     src/player.c
     src/scene.c
+    src/bomb.c
 )
 target_link_libraries(bomber PRIVATE raylib)

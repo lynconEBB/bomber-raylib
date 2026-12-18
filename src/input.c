@@ -9,6 +9,7 @@ void input_poll(Input *input)
     if (IsKeyDown(KEY_S)) input->down |= BUTTON_DOWN;
     if (IsKeyDown(KEY_A)) input->down |= BUTTON_LEFT;
     if (IsKeyDown(KEY_D)) input->down |= BUTTON_RIGHT;
+    if (IsKeyDown(KEY_J)) input->down |= BUTTON_BOMB;
 
     input->since_last_tick |= input->down;
 }

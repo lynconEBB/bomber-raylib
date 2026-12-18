@@ -3,14 +3,18 @@
 #include <math.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdio.h>
 
+#include "bomb.h"
 #include "entity.h"
 #include "grid.h"
 #include "input.h"
 #include "raylib.h"
+#include "scene.h"
 #include "tilemap.h"
 
 #define PLAYER_START_SPEED 1.0f
+#define PLAYER_START_BOMBS 1
 #define PLAYER_SUBSTEPS 4
 #define PLAYER_STEP_SIZE (1.0f / PLAYER_SUBSTEPS)
 #define PLAYER_DIAGONAL_STEP_COST (PLAYER_STEP_SIZE * 1.41421356f)
@@ -28,6 +32,7 @@ Entity player_create(Vector2Int cell)
     return (Entity){
         .kind = ENTITY_PLAYER,
         .pos = grid_cell_to_px_center(cell),
+        .max_bombs = PLAYER_START_BOMBS,
     };
 }
 
@@ -47,11 +52,32 @@ static Axis opposite_axis(Axis axis)
     return (axis == AXIS_X) ? AXIS_Y : AXIS_X;
 }
 
-static StepResult step_axis(Entity *entity, const Tilemap *tilemap, Axis axis, int dir, bool allow_corner_nudge, bool allow_lane_slide)
+static bool is_cell_solid_for_player(const Scene *scene, const Entity *player, Vector2Int cell)
 {
-    if (dir == 0) {
+    if (tilemap_is_solid(&scene->tilemap, cell))
+        return true;
+
+    if (!bomb_exists_at(scene, cell))
+        return false;
+
+    if (CheckCollisionCircleRec(player->pos, PLAYER_BODY_RADIUS, grid_cell_to_rect(cell)))
+        return false;
+
+    return true;
+}
+
+static bool is_circle_colliding_cell(const Scene *scene, const Entity *player, Vector2 next_pos, Vector2Int cell)
+{
+    if (!is_cell_solid_for_player(scene, player, cell))
+        return false;
+
+    return CheckCollisionCircleRec(next_pos, PLAYER_BODY_RADIUS, grid_cell_to_rect(cell));
+}
+
+static StepResult step_axis(Entity *entity, const Scene *scene, Axis axis, int dir, bool allow_corner_nudge, bool allow_lane_slide)
+{
+    if (dir == 0)
         return (StepResult){ 0 };
-    }
 
     Vector2Int cell = grid_px_to_cell(entity->pos);
     Vector2 cell_center = grid_cell_to_px_center(cell);
@@ -76,8 +102,8 @@ static StepResult step_axis(Entity *entity, const Tilemap *tilemap, Axis axis, i
         diagonal_cell.x += perp_side;
     }
 
-    bool front_blocked = tilemap_is_circle_colliding_cell(tilemap, next_pos, PLAYER_BODY_RADIUS, front_cell);
-    bool diagonal_blocked = (perp_side != 0) && tilemap_is_circle_colliding_cell(tilemap, next_pos, PLAYER_BODY_RADIUS, diagonal_cell);
+    bool front_blocked = is_circle_colliding_cell(scene, entity, next_pos, front_cell);
+    bool diagonal_blocked = (perp_side != 0) && is_circle_colliding_cell(scene, entity, next_pos, diagonal_cell);
 
     if (!front_blocked && !diagonal_blocked) {
         entity->pos = next_pos;
@@ -85,20 +111,45 @@ static StepResult step_axis(Entity *entity, const Tilemap *tilemap, Axis axis, i
     }
 
     // Front is open, only clipping the diagonal corner: nudge back toward cell center.
-    if (allow_corner_nudge && !front_blocked && diagonal_blocked) {
+    if (allow_corner_nudge && !front_blocked && diagonal_blocked)
         return (StepResult){ .assist = -perp_side, .is_corner_nudge = true };
-    }
 
     // Front is blocked, diagonal lane is open: slide toward it if past the threshold.
-    if (allow_lane_slide && front_blocked && !tilemap_is_solid(tilemap, diagonal_cell) && fabsf(perp_diff) >= PLAYER_CORNER_THRESHOLD) {
+    if (allow_lane_slide && front_blocked && !is_cell_solid_for_player(scene, entity, diagonal_cell) && fabsf(perp_diff) >= PLAYER_CORNER_THRESHOLD)
         return (StepResult){ .assist = perp_side, .is_corner_nudge = false };
-    }
 
     return (StepResult){ 0 };
 }
 
-void player_tick(Entity *entity, Tilemap *tilemap, uint8_t buttons)
+int player_get_bombs_count(const Scene *scene, EntityHandle player)
 {
+    int count = 0;
+    for (int index = 1; index < scene->entity_count; index++) {
+        const Entity *entity = &scene->entities[index];
+        if (entity->kind == ENTITY_BOMB && !entity->pending_destroy && entity_handle_equals(entity->owner, player))
+            count++;
+    }
+    return count;
+}
+
+static void spawn_bomb(Scene *scene, Entity *player)
+{
+    EntityHandle player_handle = scene_handle_from_entity(scene, player);
+    if (player_get_bombs_count(scene, player_handle) >= player->max_bombs)
+        return;
+
+    Vector2Int spawn_cell = grid_px_to_cell(player->pos);
+    if (bomb_exists_at(scene, spawn_cell))
+        return;
+
+    scene_spawn_entity(scene, bomb_create(spawn_cell, player_handle));
+}
+
+void player_move(Scene *scene, Entity *entity, uint8_t buttons)
+{
+    if ((buttons & BUTTON_BOMB) != 0)
+        spawn_bomb(scene, entity);
+
     int move[2] = {
         [AXIS_X] = ((buttons & BUTTON_RIGHT) != 0) - ((buttons & BUTTON_LEFT) != 0),
         [AXIS_Y] = ((buttons & BUTTON_DOWN)  != 0) - ((buttons & BUTTON_UP)   != 0),
@@ -125,14 +176,14 @@ void player_tick(Entity *entity, Tilemap *tilemap, uint8_t buttons)
         Vector2 before = entity->pos;
         bool corner_nudge = false;
 
-        StepResult res = step_axis(entity, tilemap, first, move[first], true, move[second] == 0);
+        StepResult res = step_axis(entity, scene, first, move[first], true, move[second] == 0);
         if (res.assist != 0) {
-            step_axis(entity, tilemap, second, res.assist, false, false);
+            step_axis(entity, scene, second, res.assist, false, false);
             corner_nudge = res.is_corner_nudge;
         } else {
-            res = step_axis(entity, tilemap, second, move[second], move[first] == 0, move[first] == 0);
+            res = step_axis(entity, scene, second, move[second], move[first] == 0, move[first] == 0);
             if (res.assist != 0) {
-                step_axis(entity, tilemap, first, res.assist, false, false);
+                step_axis(entity, scene, first, res.assist, false, false);
                 corner_nudge = res.is_corner_nudge;
             }
         }

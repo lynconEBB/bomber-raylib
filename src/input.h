@@ -8,6 +8,7 @@ typedef enum : uint8_t {
     BUTTON_DOWN  = 1 << 1,
     BUTTON_LEFT  = 1 << 2,
     BUTTON_RIGHT = 1 << 3,
+    BUTTON_BOMB = 1 << 4,
 } Button;
 
 typedef struct {
@@ -16,8 +17,6 @@ typedef struct {
     uint8_t since_last_tick;
 } Input;
 
-// Once per rendered frame.
 void input_poll(Input *input);
 
-// Once per tick: the buttons the tick sees.
 uint8_t input_take(Input *input);

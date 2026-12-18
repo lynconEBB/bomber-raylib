@@ -1,5 +1,6 @@
 #pragma once
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #include "grid.h"
@@ -8,6 +9,7 @@
 typedef enum : uint8_t {
     ENTITY_NONE,
     ENTITY_PLAYER,
+    ENTITY_BOMB
 } EntityKind;
 
 typedef enum : uint8_t {
@@ -16,8 +18,19 @@ typedef enum : uint8_t {
 } Axis;
 
 typedef struct {
+    uint16_t index;
+    uint16_t generation;
+} EntityHandle;
+
+typedef struct {
     EntityKind kind;
+    bool pending_destroy;
     Vector2 pos;
     float move_remainder;
     Axis last_axis;
+    EntityHandle owner;
+    uint8_t counter;
+    uint8_t max_bombs;
 } Entity;
+
+bool entity_handle_equals(EntityHandle first, EntityHandle second);
