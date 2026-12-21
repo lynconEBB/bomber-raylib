@@ -106,10 +106,10 @@ para alinhar o jogador ao corredor.
 ## 4. Bombas e explosões
 
 - **Pool de objetos genéricos**: slots de `$30` bytes a partir de `$0890`
-  (bomba em `$0890`; chamas em `$0920`, `$0950`, `$0980`).
+  (bomba em `$0890`; objetos de explosão/bloco quebrando nos slots seguintes).
   `+$00-$02` = ponteiro da rotina que "é" o objeto (`C1:3BE5` bomba,
-  `C1:5051` explosão, `C1:595B` segmento de chama?). Trocar o ponteiro =
-  trocar de estado (máquina de estados sem OOP).
+  `C1:3DB8` detonação, `C1:5051` explosão ativa, `C1:595B` bloco destrutível quebrando).
+  Trocar o ponteiro = trocar de estado (máquina de estados sem OOP).
 
 | O quê | Valor | Status |
 |---|---|---|
@@ -117,9 +117,11 @@ para alinhar o jogador ao corredor.
 | Posição da bomba | alinhada na grade (`+$12`/`+$16` = `$1F`, `$2F` para o tile (1,1)) | confirmado |
 | Fuse | `+$1A` (`$08AA`) começa em **`$7E` = 126 ticks** e decrementa 1 por tick; `+$1B` guarda o valor inicial | confirmado |
 | Fogo inicial | **2** (bomba em (1,1) atingiu (3,1) e (1,3)) | confirmado |
-| Duração da explosão | ~**25 ticks** (contador `+$0C` sobe de 2 em 2 até `$32`) | hipótese forte |
+| Duração da explosão | **25 ticks** de lógica (`C1:517A`: contador `+$2C` sobe de 2 em 2 até `$34`; gráfico atualiza a cada 2 ticks; limpa tudo em `C1:522F`) | confirmado |
+| Propagação e apagamento | todas as células da cruz acendem **no mesmo tick** (`C1:3DB8`) e apagam **todas juntas** (`C1:522F`); visualmente não recua das pontas, apenas afina uniformemente | confirmado |
+| Reação em cadeia | o raio **para** na bomba atingida (marca `$1000` na célula dela, ex.: `$C900` → `$D900`); no tick da bomba (`C1:3C95–C1:3CC4`), ao ver `$1000` na própria célula ela liga `+$2E |= 1`, no tick seguinte muda para `C1:3DB8` e explode no próximo (**2 ticks** se estiver depois da detonadora no pool, **3 ticks** se antes; para nós: **2 ticks**) | confirmado |
 | Célula com bomba | `$C900` | confirmado |
-| Bloco atingido | `$80` → `$C0` por ~35 frames, depois chão ou item | confirmado |
+| Bloco atingido | `$80` → `$C0` por **24 ticks** de lógica (`C1:595B`: contador `+$2C` sobe de 2 em 2 até `$30`, 12 quadros × 2 ticks; termina 1 tick antes de a chama apagar), depois chão ou item | confirmado |
 | Item revelado | célula `$0941` = "+1 bomba" | confirmado (visual) |
 | Jogador na chama | morre (P1 morreu na própria explosão em (2,1)) | confirmado |
 
@@ -142,4 +144,4 @@ para alinhar o jogador ao corredor.
 4. Itens: lista, IDs, quantidade por partida, se são pré-sorteados ou decididos na destruição.
 5. Botões B/X/Y/L/R no Battle (chute, soco, montaria?).
 6. Montarias, doenças (caveira), Sudden Death, Misobon, Dash Bomber.
-7. Duração exata da chama, reação em cadeia, timings de morte e fim de round.
+7. Timings de morte e fim de round.

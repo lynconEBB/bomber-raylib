@@ -3,7 +3,6 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#include "grid.h"
 #include "raylib.h"
 
 typedef enum : uint8_t {
@@ -17,12 +16,12 @@ typedef enum : uint8_t {
     AXIS_Y,
 } Axis;
 
-typedef struct {
+typedef struct EntityHandle {
     uint16_t index;
     uint16_t generation;
 } EntityHandle;
 
-typedef struct {
+typedef struct Entity {
     EntityKind kind;
     bool pending_destroy;
     Vector2 pos;
@@ -31,6 +30,7 @@ typedef struct {
     EntityHandle owner;
     uint8_t counter;
     uint8_t max_bombs;
+    uint8_t fire_range;
 } Entity;
 
 bool entity_handle_equals(EntityHandle first, EntityHandle second);

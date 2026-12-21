@@ -8,7 +8,7 @@
 #define GRID_MAX_W 32
 #define GRID_MAX_H 32
 
-typedef struct {
+typedef struct Vector2Int {
     int32_t x, y;
 } Vector2Int;
 
@@ -21,3 +21,5 @@ Vector2 grid_px_to_center_px(Vector2 px);
 
 Rectangle grid_cell_to_rect(Vector2Int cell);
 Rectangle grid_px_to_cell_rect(Vector2 px);
+
+Vector2Int Vector2IntAdd(Vector2Int v1, Vector2Int v2);

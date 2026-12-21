@@ -1,5 +1,6 @@
 #include "tilemap.h"
 
+#include <stdint.h>
 #include <stdio.h>
 
 #include "grid.h"
@@ -144,10 +145,41 @@ bool tilemap_is_circle_colliding_cell(const Tilemap* tilemap, Vector2 pos, float
     return CheckCollisionCircleRec(pos, radius, grid_cell_to_rect(cell));
 }
 
+void tilemap_break_cell(Tilemap* tilemap, Vector2Int cell)
+{
+    TileType tile = tilemap_get(tilemap, cell);
+    if (tile == TILE_SOFT) {
+        tilemap->tiles[cell.y][cell.x] = TILE_BREAKING;
+        tilemap->break_timers[cell.y][cell.x] = TILE_BREAKING_TICKS;
+    }
+}
+
+void tilemap_px_break_cell(Tilemap* tilemap, Vector2 pos)
+{
+    Vector2Int cell = grid_px_to_cell(pos);
+    tilemap_break_cell(tilemap, cell);
+}
+
+void tilemap_tick(Tilemap* tilemap)
+{
+    for (int16_t y = 0; y < tilemap->height; y++) {
+        for (int16_t x = 0; x < tilemap->width; x++) {
+            uint8_t timer = tilemap->break_timers[y][x];
+            if (timer == 0)
+                continue;
+
+            tilemap->break_timers[y][x] = --timer;
+            if (timer == 0)
+                tilemap->tiles[y][x] = TILE_FLOOR;
+        }
+    }
+}
+
 static const Color TILE_COLOR[TILE_MAX] = {
     [TILE_FLOOR] = {  56, 152,  56, 255 },
     [TILE_HARD]  = {  88,  88, 100, 255 },
     [TILE_SOFT]  = { 176, 176, 168, 255 },
+    [TILE_BREAKING]  = { 255, 0, 0, 255 },
 };
 
 void tilemap_draw(const Tilemap *tilemap)
@@ -161,6 +193,8 @@ void tilemap_draw(const Tilemap *tilemap)
             Color color = TILE_COLOR[tile];
 
             DrawRectangle(px, py, TILE_SIZE, TILE_SIZE, color);
+            if (tile == TILE_BREAKING) 
+                DrawRectangle(px, py, TILE_SIZE, TILE_SIZE, ColorBrightness(color, (float)tilemap->break_timers[y][x] / TILE_BREAKING_TICKS));
             if (tile != TILE_FLOOR) {
                 DrawRectangleLines(px, py, TILE_SIZE, TILE_SIZE, ColorBrightness(color, -0.35f));
             }

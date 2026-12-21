@@ -3,6 +3,9 @@
 #include <stdint.h>
 
 #include "entity.h"
+#include "fire.h"
+#include "input.h"
+#include "raylib.h"
 #include "tilemap.h"
 
 #define SCENE_MAX_ENTITIES 64
@@ -13,9 +16,11 @@ typedef enum : uint8_t {
     SCENE_UI
 } SceneType;
 
-typedef struct {
+typedef struct Scene {
     Tilemap tilemap;
     SceneType type;
+    FireGrid fire_grid;
+
     // Slot 0 is reserved as the nil entity so a zeroed EntityHandle is always invalid.
     Entity entities[SCENE_MAX_ENTITIES];
     uint16_t generations[SCENE_MAX_ENTITIES];
@@ -35,6 +40,6 @@ EntityHandle scene_handle_from_entity(const Scene *scene, const Entity *entity);
 
 void scene_destroy_entity(Scene *scene, EntityHandle handle);
 
-void scene_tick(Scene *scene, uint8_t buttons);
+void scene_tick(Scene *scene, Input input);
 
 void scene_draw(const Scene *scene);

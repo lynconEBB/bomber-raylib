@@ -7,17 +7,20 @@
 #include "raylib.h"
 
 #define TILEMAP_MAX_SPAWNS 8
+#define TILE_BREAKING_TICKS 24
 
 typedef enum : uint8_t {
     TILE_FLOOR,
     TILE_HARD,
     TILE_SOFT,
+    TILE_BREAKING,
     TILE_MAX
 } TileType;
 
-typedef struct {
+typedef struct Tilemap {
     int16_t width, height;
     TileType tiles[GRID_MAX_H][GRID_MAX_W];
+    uint8_t break_timers[GRID_MAX_H][GRID_MAX_W];
     int16_t spawn_count;
     Vector2Int spawns[TILEMAP_MAX_SPAWNS];
 } Tilemap;
@@ -28,13 +31,16 @@ Tilemap tilemap_from_text(const char *text);
 bool tilemap_in_bounds(const Tilemap *tilemap, Vector2Int cell);
 bool tilemap_px_in_bounds(const Tilemap *tilemap, Vector2 pos);
 
-// Out of bounds returns TILE_HARD.
 TileType tilemap_get(const Tilemap *tilemap, Vector2Int cell);
 TileType tilemap_px_get(const Tilemap *tilemap, Vector2 pos);
 
-// Hard and soft blocks; out of bounds is solid.
 bool tilemap_is_solid(const Tilemap *tilemap, Vector2Int cell);
 bool tilemap_px_is_solid(const Tilemap *tilemap, Vector2 pos);
+
+void tilemap_break_cell(Tilemap* tilemap, Vector2Int cell);
+void tilemap_px_break_cell(Tilemap* tilemap, Vector2 pos);
+
+void tilemap_tick(Tilemap* tilemap);
 
 void tilemap_draw(const Tilemap *tilemap);
 

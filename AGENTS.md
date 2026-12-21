@@ -5,7 +5,8 @@ Bomberman-style game, **battle (arena) mode only**, written in **C23 + raylib** 
 items, mounts) deeply to understand them, then keep, adapt or improve them for our game. Art, sound and name are our own;
 from the ROM we only take numbers and rules.
 
-This is a learning project: the goal is to learn low-level game development and move away from object-oriented thinking.
+This is a learning project: the goal is to learn low-level game development and move away from object-oriented thinking,
+following the teachings and programming style of Casey Muratori and Ryan Fleury as primary references.
 
 ## Rules
 
@@ -44,3 +45,15 @@ This is a learning project: the goal is to learn low-level game development and 
 - `tools/re/`: reverse engineering harness with headless MesenCE (`/opt/mesence`, on PATH),
   `experiments.py` (reproducible experiments) and `dis65816.py` (disassembler). See `tools/re/README.md`.
 - ROM: `~/Downloads/Super Bomberman 4 (Japan).sfc` (never commit it).
+
+## References
+
+- **Casey Muratori**
+  - *Handmade Hero* (https://handmadehero.org) — procedural C-style game architecture from scratch.
+  - *Semantic Compression* (https://caseymuratori.com/blog_0015) — write concrete, straightforward code first; extract abstractions only when patterns actually repeat.
+  - *"Clean" Code, Horrible Performance* (https://www.computerenhance.com/p/clean-code-horrible-performance) — why textbook OOP indirection hurts both performance and simplicity.
+  - *The Big OOPs: Anatomy of a Thirty-five-year Mistake* (https://www.youtube.com/watch?v=wo84LFzx5nI) — critique of OOP class hierarchies in favor of flat data and fat structs.
+- **Ryan Fleury**
+  - *Untangling Lifetimes: The Arena Allocator* (https://www.rfleury.com/p/untangling-lifetimes-the-arena-allocator) — managing memory by lifetime instead of per-object ownership.
+  - *Digital Grove* (https://www.rfleury.com) — essays on low-level C architecture, ZII / safe default states, error handling, and immediate-mode UI.
+  - *RAD Debugger* (https://github.com/EpicGames/raddebugger) — real-world C codebase written in this style.

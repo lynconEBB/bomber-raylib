@@ -1,5 +1,7 @@
 #pragma once
 
+#include "raylib.h"
+#include "viewport.h"
 #include <stdint.h>
 
 typedef enum : uint8_t {
@@ -9,14 +11,23 @@ typedef enum : uint8_t {
     BUTTON_LEFT  = 1 << 2,
     BUTTON_RIGHT = 1 << 3,
     BUTTON_BOMB = 1 << 4,
+    MOUSE_RIGHT = 1 << 5,
+    MOUSE_LEFT = 1 << 6
 } Button;
 
-typedef struct {
+typedef struct InputBuffer {
     uint8_t down;
     // Every button that was down at some point since the last tick, so a tap shorter than a tick is not lost.
     uint8_t since_last_tick;
-} Input;
+    Vector2 mouse_world;
+    Vector2 mouse_screen;
+} InputBuffer;
 
-void input_poll(Input *input);
+typedef struct Input {
+    uint8_t buttons;
+    Vector2 mouse_pos;
+} Input ;
 
-uint8_t input_take(Input *input);
+void input_poll(InputBuffer *input, Viewport* viewport);
+
+Input input_take(InputBuffer *input);

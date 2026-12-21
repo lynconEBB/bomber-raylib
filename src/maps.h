@@ -1,6 +1,6 @@
 #pragma once
 
-typedef struct {
+typedef struct MapDef {
     const char *name;
     const char *text;
 } MapDef;

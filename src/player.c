@@ -7,6 +7,7 @@
 
 #include "bomb.h"
 #include "entity.h"
+#include "fire.h"
 #include "grid.h"
 #include "input.h"
 #include "raylib.h"
@@ -14,7 +15,8 @@
 #include "tilemap.h"
 
 #define PLAYER_START_SPEED 1.0f
-#define PLAYER_START_BOMBS 1
+#define PLAYER_START_BOMBS 4
+#define PLAYER_INITIAL_FIRE_RANGE 2
 #define PLAYER_SUBSTEPS 4
 #define PLAYER_STEP_SIZE (1.0f / PLAYER_SUBSTEPS)
 #define PLAYER_DIAGONAL_STEP_COST (PLAYER_STEP_SIZE * 1.41421356f)
@@ -22,7 +24,7 @@
 #define PLAYER_CORNER_NUDGE_COST (PLAYER_STEP_SIZE * 0.41421356f)
 #define PLAYER_CORNER_THRESHOLD 4.0f
 
-typedef struct {
+typedef struct StepResult {
     int assist;
     bool is_corner_nudge;
 } StepResult;
@@ -33,6 +35,7 @@ Entity player_create(Vector2Int cell)
         .kind = ENTITY_PLAYER,
         .pos = grid_cell_to_px_center(cell),
         .max_bombs = PLAYER_START_BOMBS,
+        .fire_range = 2
     };
 }
 
@@ -142,11 +145,16 @@ static void spawn_bomb(Scene *scene, Entity *player)
     if (bomb_exists_at(scene, spawn_cell))
         return;
 
-    scene_spawn_entity(scene, bomb_create(spawn_cell, player_handle));
+    scene_spawn_entity(scene, bomb_create(spawn_cell, player_handle, player->fire_range));
 }
 
 void player_move(Scene *scene, Entity *entity, uint8_t buttons)
 {
+    if (fire_is_burning_circle(&scene->fire_grid, entity->pos, PLAYER_BODY_RADIUS)) {
+        scene_destroy_entity(scene, scene_handle_from_entity(scene, entity));
+        return;
+    }
+
     if ((buttons & BUTTON_BOMB) != 0)
         spawn_bomb(scene, entity);
 

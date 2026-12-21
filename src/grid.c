@@ -20,7 +20,7 @@ Vector2 grid_cell_to_px_center(Vector2Int cell)
 
 Vector2Int grid_px_to_cell(Vector2 px)
 {
-    return (Vector2Int){
+    return (Vector2Int) {
         .x = (int32_t) (px.x / TILE_SIZE),
         .y = (int32_t) (px.y / TILE_SIZE)
     };
@@ -57,4 +57,10 @@ Rectangle grid_px_to_cell_rect(Vector2 px)
         .width = TILE_SIZE,
         .height = TILE_SIZE
     };
+}
+
+Vector2Int Vector2IntAdd(Vector2Int v1, Vector2Int v2)
+{
+    Vector2Int result = { v1.x + v2.x, v1.y + v2.y };
+    return result;
 }

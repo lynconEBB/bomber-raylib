@@ -1,18 +1,23 @@
 #include "bomb.h"
 #include "entity.h"
+#include "fire.h"
 #include "grid.h"
 #include "raylib.h"
 #include "scene.h"
+#include "tilemap.h"
+#include <stdint.h>
 
 #define TICKS_TO_EXPLODE 126
+#define TICKS_CHAIN 2
 
-Entity bomb_create(Vector2Int cell, EntityHandle owner)
+Entity bomb_create(Vector2Int cell, EntityHandle owner, uint8_t fire_range)
 {
     return (Entity) {
         .kind = ENTITY_BOMB,
         .pos = grid_cell_to_px_center(cell),
         .owner = owner,
-        .counter = TICKS_TO_EXPLODE
+        .counter = TICKS_TO_EXPLODE,
+        .fire_range = fire_range
     };
 }
 
@@ -30,11 +35,47 @@ bool bomb_exists_at(const Scene *scene, Vector2Int cell)
     return false;
 }
 
+static const Vector2Int DIRS[4] = {
+    {  0, -1 }, // up
+    {  0,  1 }, // down
+    { -1,  0 }, // left
+    {  1,  0 }, // right
+};
+
 void bomb_tick(Scene* scene, Entity* bomb)
 {
     bomb->counter--;
-    if (bomb->counter == 0)
-        scene_destroy_entity(scene, scene_handle_from_entity(scene, bomb));
+    if (bomb->counter > TICKS_CHAIN && fire_is_burning_cell(&scene->fire_grid, grid_px_to_cell(bomb->pos)))
+        bomb->counter = TICKS_CHAIN;
+    if (bomb->counter != 0)
+        return;
+
+    scene_destroy_entity(scene, scene_handle_from_entity(scene, bomb));
+
+    Vector2Int center_cell = grid_px_to_cell(bomb->pos);
+    fire_ignite_at(&scene->fire_grid, center_cell);
+
+    for(uint8_t i = 0; i < 4; i++) {
+        Vector2Int dir = DIRS[i];
+        Vector2Int current_cell = center_cell;
+
+        for (int i = 1; i <= bomb->fire_range; i++) {
+            current_cell = Vector2IntAdd(current_cell, dir);
+            TileType tile = tilemap_get(&scene->tilemap, current_cell);
+
+            if (tile == TILE_HARD || TILE_BREAKING)
+                break;
+
+            if (tile == TILE_SOFT) {
+                tilemap_break_cell(&scene->tilemap, current_cell);
+                break;
+            }
+
+            fire_ignite_at(&scene->fire_grid, current_cell);
+            if (bomb_exists_at(scene, current_cell))
+                break;
+        }
+    }
 }
 
 void bomb_draw(const Entity* bomb)

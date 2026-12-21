@@ -4,7 +4,10 @@
 
 #include "bomb.h"
 #include "entity.h"
+#include "fire.h"
+#include "input.h"
 #include "player.h"
+#include "tilemap.h"
 
 static void destroy_index(Scene *scene, int index)
 {
@@ -20,6 +23,8 @@ Scene scene_create_arena(const char *map_text)
         .tilemap = tilemap_from_text(map_text),
         .type = SCENE_ARENA,
     };
+    scene.fire_grid.height = scene.tilemap.height;
+    scene.fire_grid.width = scene.tilemap.width;
 
     if (scene.tilemap.width == 0)
         return (Scene){ 0 };
@@ -139,17 +144,26 @@ static void tick_bombs(Scene* scene)
     }
 }
 
-void scene_tick(Scene *scene, uint8_t buttons)
+void scene_tick(Scene *scene, Input input)
 {
+    fire_tick(&scene->fire_grid);
+    tilemap_tick(&scene->tilemap);
+
+    // if ((input.buttons & MOUSE_LEFT) != 0) {
+    //     tilemap_px_break_cell(&scene->tilemap, input.mouse_pos);
+    // }
+
     tick_bombs(scene);
-    tick_movement(scene, buttons);
+    tick_movement(scene, input.buttons);
     tick_cleanup(scene);
 }
 
 void scene_draw(const Scene *scene)
 {
-    if (scene->type == SCENE_ARENA)
+    if (scene->type == SCENE_ARENA) {
         tilemap_draw(&scene->tilemap);
+        fire_draw(&scene->fire_grid);
+    }
 
     for (int index = 1; index < scene->entity_count; index++) {
         const Entity *entity = &scene->entities[index];
