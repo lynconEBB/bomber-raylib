@@ -1,7 +1,9 @@
 #include "scene.h"
 
 #include <stddef.h>
+#include <stdio.h>
 
+#include "atlas.h"
 #include "bomb.h"
 #include "entity.h"
 #include "fire.h"
@@ -144,6 +146,17 @@ static void tick_bombs(Scene* scene)
     }
 }
 
+static void tick_sprites(Scene* scene)
+{
+    for (int i = 1; i < scene->entity_count; i++) {
+        Entity* entity = &scene->entities[i];
+        if ((entity->flags & ENTITY_FLAG_ANIMATED) == 0 || entity->pending_destroy)
+            continue;
+
+        sprite_tick(&entity->sprite);
+    }
+}
+
 void scene_tick(Scene *scene, Input input)
 {
     fire_tick(&scene->fire_grid);
@@ -155,21 +168,22 @@ void scene_tick(Scene *scene, Input input)
 
     tick_bombs(scene);
     tick_movement(scene, input.buttons);
+    tick_sprites(scene);
     tick_cleanup(scene);
 }
 
-void scene_draw(const Scene *scene)
+void scene_draw(const Scene *scene, const Atlas* atlas)
 {
     if (scene->type == SCENE_ARENA) {
-        tilemap_draw(&scene->tilemap);
         fire_draw(&scene->fire_grid);
     }
 
     for (int index = 1; index < scene->entity_count; index++) {
         const Entity *entity = &scene->entities[index];
+        if ((entity->flags & ENTITY_FLAG_SPRITE) != 0) {
+            sprite_draw(atlas, entity->sprite.id, entity->sprite.frame, entity->pos);
+        }
         if (entity->kind == ENTITY_PLAYER)
             player_draw(entity);
-        if (entity->kind == ENTITY_BOMB)
-            bomb_draw(entity);
     }
 }

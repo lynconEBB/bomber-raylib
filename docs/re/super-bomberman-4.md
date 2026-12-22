@@ -116,6 +116,7 @@ para alinhar o jogador ao corredor.
 | Botão de bomba | **A** | confirmado |
 | Posição da bomba | alinhada na grade (`+$12`/`+$16` = `$1F`, `$2F` para o tile (1,1)) | confirmado |
 | Fuse | `+$1A` (`$08AA`) começa em **`$7E` = 126 ticks** e decrementa 1 por tick; `+$1B` guarda o valor inicial | confirmado |
+| Animação da bomba | 4 quadros em loop: pequena **20**, média **12**, grande **16**, média **16** ticks (ciclo de 64). Tabela na ROM em `C1:5739` (3 bytes por entrada; o 3º é a duração); `+$0C` = índice, `+$0D` = contagem. Começa do zero em cada bomba e não acelera antes de explodir | confirmado |
 | Fogo inicial | **2** (bomba em (1,1) atingiu (3,1) e (1,3)) | confirmado |
 | Duração da explosão | **25 ticks** de lógica (`C1:517A`: contador `+$2C` sobe de 2 em 2 até `$34`; gráfico atualiza a cada 2 ticks; limpa tudo em `C1:522F`) | confirmado |
 | Propagação e apagamento | todas as células da cruz acendem **no mesmo tick** (`C1:3DB8`) e apagam **todas juntas** (`C1:522F`); visualmente não recua das pontas, apenas afina uniformemente | confirmado |

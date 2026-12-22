@@ -1,42 +1,40 @@
 #include "viewport.h"
-#include "tilemap.h"
+
 #include "scene.h"
+#include "tilemap.h"
 
-static Rectangle fit_rect(float contentWidth, float contentHeight, Rectangle bounds)
+static Rectangle fit_rect(float content_width, float content_height, Rectangle bounds)
 {
-    float horizontalScale = bounds.width / contentWidth;
-    float verticalScale = bounds.height / contentHeight;
+    float scale_x = bounds.width / content_width;
+    float scale_y = bounds.height / content_height;
+    float scale = (scale_x < scale_y) ? scale_x : scale_y;
 
-    float scale = (horizontalScale < verticalScale)
-        ? horizontalScale
-        : verticalScale;
+    float width = content_width * scale;
+    float height = content_height * scale;
+    float x = bounds.x + (bounds.width - width) * 0.5f;
+    float y = bounds.y + (bounds.height - height) * 0.5f;
 
-    float desiredWidth = contentWidth * scale;
-    float desiredHeight = contentHeight * scale;
-
-    float desiredX = bounds.x + (bounds.width - desiredWidth) * 0.5f;
-    float desiredY = bounds.y + (bounds.height - desiredHeight) * 0.5f;
-
-    return (Rectangle){ desiredX, desiredY, desiredWidth, desiredHeight };
+    return (Rectangle){ x, y, width, height };
 }
 
-Viewport viewport_compute(Scene* scene)
+Viewport viewport_compute(const Scene *scene)
 {
     Rectangle window = { 0, 0, (float)GetScreenWidth(), (float)GetScreenHeight() };
-    Rectangle screen = fit_rect(ASPECT_WIDTH, ASPECT_HEIGHT, window);
+    Rectangle screen = fit_rect(VIRTUAL_WIDTH, VIRTUAL_HEIGHT, window);
 
+    float zoom = screen.width / VIRTUAL_WIDTH;
     float arena_width = (float)(scene->tilemap.width * TILE_SIZE);
     float arena_height = (float)(scene->tilemap.height * TILE_SIZE);
-    Rectangle arena_rect = fit_rect(arena_width, arena_height, screen);
+    float arena_x = (VIRTUAL_WIDTH - arena_width) * 0.5f;
+    float arena_y = (VIRTUAL_HEIGHT - arena_height) * 0.5f;
 
-    return (Viewport) {
+    return (Viewport){
         .screen = screen,
-        .arena = arena_rect,
         .camera = {
-            .offset = { arena_rect.x, arena_rect.y },
+            .offset = { screen.x + arena_x * zoom, screen.y + arena_y * zoom },
             .target = { 0, 0 },
-            .zoom = arena_rect.width / arena_width
-        }
+            .zoom = zoom,
+        },
     };
 }
 

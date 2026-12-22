@@ -2,7 +2,7 @@
 
 Bomberman-style game, **battle (arena) mode only**, written in **C23 + raylib** for **Linux and Windows**.
 *Super Bomberman 4* (SFC) is the **inspiration**, not a 1:1 target: we reverse engineer its mechanics (movement, timers,
-items, mounts) deeply to understand them, then keep, adapt or improve them for our game. Art, sound and name are our own;
+items, mounts) deeply to understand them, then keep, adapt or improve them for our game.
 from the ROM we only take numbers and rules.
 
 This is a learning project: the goal is to learn low-level game development and move away from object-oriented thinking,

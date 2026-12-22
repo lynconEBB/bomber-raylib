@@ -3,7 +3,15 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "atlas.h"
 #include "raylib.h"
+
+typedef enum : uint8_t {
+    ENTITY_FLAG_NONE = 0,
+    ENTITY_FLAG_SOLID = 1 << 0,
+    ENTITY_FLAG_SPRITE = 1 << 1,
+    ENTITY_FLAG_ANIMATED = 1 << 2
+} EntityFlags;
 
 typedef enum : uint8_t {
     ENTITY_NONE,
@@ -23,7 +31,9 @@ typedef struct EntityHandle {
 
 typedef struct Entity {
     EntityKind kind;
+    uint32_t flags;
     bool pending_destroy;
+
     Vector2 pos;
     float move_remainder;
     Axis last_axis;
@@ -31,6 +41,7 @@ typedef struct Entity {
     uint8_t counter;
     uint8_t max_bombs;
     uint8_t fire_range;
+    Sprite sprite;
 } Entity;
 
 bool entity_handle_equals(EntityHandle first, EntityHandle second);

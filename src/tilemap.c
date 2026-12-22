@@ -2,7 +2,9 @@
 
 #include <stdint.h>
 #include <stdio.h>
+#include <string.h>
 
+#include "atlas.h"
 #include "grid.h"
 #include "raylib.h"
 
@@ -16,88 +18,91 @@ static int spawn_index(char c)
     return -1;
 }
 
-Tilemap tilemap_from_text(const char *text)
+static Tile tile_from_char(char c)
 {
-    Tilemap tilemap = {0};
-    if (text == NULL) {
-        text = "";
+    if (c == '.' || spawn_index(c) >= 0)
+        return (Tile){ .type = TILE_FLOOR, .sprite.id = SPRITE_TILE_FLOOR };
+
+    switch (c) {
+    case '@': return (Tile){ .type = TILE_HARD, .sprite.id = SPRITE_TILE_WALL };
+    case '#': return (Tile){ .type = TILE_HARD, .sprite.id = SPRITE_TILE_PILLAR };
+    case '+': return (Tile){ .type = TILE_SOFT, .sprite.id = SPRITE_TILE_SOFT };
+    default:  return (Tile){ 0 };
+    }
+}
+
+// Returns a zeroed size if the text is not a rectangle that fits in the grid.
+static Vector2Int measure_text(const char *text)
+{
+    int width = (int)strcspn(text, "\n");
+    int stride = width + 1;
+    int length = (int)strlen(text);
+    int height = length / stride;
+
+    if (width == 0 || width > GRID_MAX_W || height > GRID_MAX_H) {
+        fprintf(stderr, "tilemap: invalid size %dx%d (max %dx%d)\n", width, height, GRID_MAX_W, GRID_MAX_H);
+        return (Vector2Int){ 0 };
     }
 
-    bool spawn_seen[TILEMAP_MAX_SPAWNS] = {0};
-    int x = 0;
-    int y = 0;
-    int width = 0;
-
-    for (const char *c = text; *c != '\0'; c++) {
-        if (*c == '\n') {
-            if (x == 0) {
-                fprintf(stderr, "tilemap: line %d is empty\n", y + 1);
-                return (Tilemap){0};
-            }
-            if (y == 0) {
-                width = x;
-            } else if (x != width) {
-                fprintf(stderr, "tilemap: line %d has %d columns, expected %d\n", y + 1, x, width);
-                return (Tilemap){0};
-            }
-            y++;
-            x = 0;
-            continue;
+    for (int y = 0; y < height; y++) {
+        if (text[y * stride + width] != '\n') {
+            fprintf(stderr, "tilemap: line %d does not have %d columns\n", y + 1, width);
+            return (Vector2Int){ 0 };
         }
+    }
 
-        if (x >= GRID_MAX_W || y >= GRID_MAX_H) {
-            fprintf(stderr, "tilemap: map larger than %dx%d\n", GRID_MAX_W, GRID_MAX_H);
-            return (Tilemap){0};
-        }
+    if (length % stride != 0) {
+        fprintf(stderr, "tilemap: last line is incomplete or missing its newline\n");
+        return (Vector2Int){ 0 };
+    }
 
-        TileType tile;
-        switch (*c) {
-        case '.': tile = TILE_FLOOR; break;
-        case '#': tile = TILE_HARD; break;
-        case '+': tile = TILE_SOFT; break;
-        default: {
-            int spawn = spawn_index(*c);
-            if (spawn < 0) {
-                fprintf(stderr, "tilemap: unknown character '%c' (line %d, column %d)\n", *c, y + 1, x + 1);
-                return (Tilemap){0};
+    return (Vector2Int){ width, height };
+}
+
+Tilemap tilemap_from_text(const char *text)
+{
+    if (text == NULL)
+        return (Tilemap){ 0 };
+
+    Vector2Int size = measure_text(text);
+    if (size.x == 0)
+        return (Tilemap){ 0 };
+
+    Tilemap tilemap = { .width = (int16_t)size.x, .height = (int16_t)size.y };
+    bool spawn_seen[TILEMAP_MAX_SPAWNS] = { 0 };
+    int highest_spawn = 0;
+
+    for (int y = 0; y < size.y; y++) {
+        for (int x = 0; x < size.x; x++) {
+            char c = text[y * (size.x + 1) + x];
+
+            Tile tile = tile_from_char(c);
+            if (tile.sprite.id == SPRITE_NONE) {
+                fprintf(stderr, "tilemap: invalid character (line %d, column %d)\n", y + 1, x + 1);
+                return (Tilemap){ 0 };
             }
+            tilemap.tiles[y][x] = tile;
+
+            int spawn = spawn_index(c);
+            if (spawn < 0)
+                continue;
             if (spawn_seen[spawn]) {
-                fprintf(stderr, "tilemap: duplicate spawn %c (line %d, column %d)\n", *c, y + 1, x + 1);
-                return (Tilemap){0};
+                fprintf(stderr, "tilemap: duplicate spawn %c (line %d, column %d)\n", c, y + 1, x + 1);
+                return (Tilemap){ 0 };
             }
             spawn_seen[spawn] = true;
             tilemap.spawns[spawn] = (Vector2Int){ x, y };
-            tile = TILE_FLOOR;
-        } break;
-        }
-
-        tilemap.tiles[y][x] = tile;
-        x++;
-    }
-
-    if (x != 0) {
-        fprintf(stderr, "tilemap: line %d does not end with a newline\n", y + 1);
-        return (Tilemap){0};
-    }
-    if (y == 0) {
-        fprintf(stderr, "tilemap: empty map\n");
-        return (Tilemap){0};
-    }
-
-    int spawn_count = 0;
-    while (spawn_count < TILEMAP_MAX_SPAWNS && spawn_seen[spawn_count]) {
-        spawn_count++;
-    }
-    for (int spawn = spawn_count; spawn < TILEMAP_MAX_SPAWNS; spawn++) {
-        if (spawn_seen[spawn]) {
-            fprintf(stderr, "tilemap: spawn %d exists but spawn %d is missing\n", spawn + 1, spawn_count + 1);
-            return (Tilemap){0};
+            tilemap.spawn_count++;
+            if (spawn + 1 > highest_spawn)
+                highest_spawn = spawn + 1;
         }
     }
 
-    tilemap.width = (int16_t)width;
-    tilemap.height = (int16_t)y;
-    tilemap.spawn_count = (int16_t)spawn_count;
+    if (highest_spawn != tilemap.spawn_count) {
+        fprintf(stderr, "tilemap: spawns must be numbered from 1 without gaps\n");
+        return (Tilemap){ 0 };
+    }
+
     return tilemap;
 }
 
@@ -111,30 +116,30 @@ bool tilemap_px_in_bounds(const Tilemap *tilemap, Vector2 pos)
     return pos.x >= 0 && pos.y >= 0 && pos.x < tilemap->width * TILE_SIZE && pos.y < tilemap->height * TILE_SIZE;
 }
 
-TileType tilemap_get(const Tilemap *tilemap, Vector2Int cell)
+TileType tilemap_get_type(const Tilemap *tilemap, Vector2Int cell)
 {
     if (!tilemap_in_bounds(tilemap, cell)) {
         return TILE_HARD;
     }
-    return tilemap->tiles[cell.y][cell.x];
+    return tilemap->tiles[cell.y][cell.x].type;
 }
 
-TileType tilemap_px_get(const Tilemap *tilemap, Vector2 pos)
+TileType tilemap_px_get_type(const Tilemap *tilemap, Vector2 pos)
 {
     if (!tilemap_px_in_bounds(tilemap, pos)) {
         return TILE_HARD;
     }
-    return tilemap_get(tilemap, grid_px_to_cell(pos));
+    return tilemap_get_type(tilemap, grid_px_to_cell(pos));
 }
 
 bool tilemap_is_solid(const Tilemap *tilemap, Vector2Int cell)
 {
-    return tilemap_get(tilemap, cell) != TILE_FLOOR;
+    return tilemap_get_type(tilemap, cell) != TILE_FLOOR;
 }
 
 bool tilemap_px_is_solid(const Tilemap *tilemap, Vector2 pos)
 {
-    return tilemap_px_get(tilemap, pos) != TILE_FLOOR;
+    return tilemap_px_get_type(tilemap, pos) != TILE_FLOOR;
 }
 
 bool tilemap_is_circle_colliding_cell(const Tilemap* tilemap, Vector2 pos, float radius, Vector2Int cell) 
@@ -147,11 +152,13 @@ bool tilemap_is_circle_colliding_cell(const Tilemap* tilemap, Vector2 pos, float
 
 void tilemap_break_cell(Tilemap* tilemap, Vector2Int cell)
 {
-    TileType tile = tilemap_get(tilemap, cell);
-    if (tile == TILE_SOFT) {
-        tilemap->tiles[cell.y][cell.x] = TILE_BREAKING;
-        tilemap->break_timers[cell.y][cell.x] = TILE_BREAKING_TICKS;
-    }
+    if (tilemap_get_type(tilemap, cell) != TILE_SOFT)
+        return;
+
+    Tile *tile = &tilemap->tiles[cell.y][cell.x];
+    tile->type = TILE_BREAKING;
+    tile->break_timer = TILE_BREAKING_TICKS;
+    sprite_set(&tile->sprite, SPRITE_TILE_BREAKING);
 }
 
 void tilemap_px_break_cell(Tilemap* tilemap, Vector2 pos)
@@ -164,40 +171,30 @@ void tilemap_tick(Tilemap* tilemap)
 {
     for (int16_t y = 0; y < tilemap->height; y++) {
         for (int16_t x = 0; x < tilemap->width; x++) {
-            uint8_t timer = tilemap->break_timers[y][x];
-            if (timer == 0)
+            Tile* tile = &tilemap->tiles[y][x];
+            if (tile->break_timer == 0)
                 continue;
 
-            tilemap->break_timers[y][x] = --timer;
-            if (timer == 0)
-                tilemap->tiles[y][x] = TILE_FLOOR;
+            sprite_tick(&tile->sprite);
+            tile->break_timer--;
+            if (tile->break_timer == 0) {
+                tile->type = TILE_FLOOR;
+                sprite_set(&tile->sprite, SPRITE_TILE_FLOOR);
+            }
         }
     }
 }
 
-static const Color TILE_COLOR[TILE_MAX] = {
-    [TILE_FLOOR] = {  56, 152,  56, 255 },
-    [TILE_HARD]  = {  88,  88, 100, 255 },
-    [TILE_SOFT]  = { 176, 176, 168, 255 },
-    [TILE_BREAKING]  = { 255, 0, 0, 255 },
-};
-
-void tilemap_draw(const Tilemap *tilemap)
+void tilemap_draw(const Tilemap *tilemap, const Atlas *atlas)
 {
     for (int16_t y = 0; y < tilemap->height; y++) {
         for (int16_t x = 0; x < tilemap->width; x++) {
-            TileType tile = tilemap->tiles[y][x];
-            Vector2 pos = grid_cell_to_px((Vector2Int){ x, y });
-            int px = (int)pos.x;
-            int py = (int)pos.y;
-            Color color = TILE_COLOR[tile];
+            const Tile *tile = &tilemap->tiles[y][x];
+            Vector2 center = grid_cell_to_px_center((Vector2Int){ x, y });
 
-            DrawRectangle(px, py, TILE_SIZE, TILE_SIZE, color);
-            if (tile == TILE_BREAKING) 
-                DrawRectangle(px, py, TILE_SIZE, TILE_SIZE, ColorBrightness(color, (float)tilemap->break_timers[y][x] / TILE_BREAKING_TICKS));
-            if (tile != TILE_FLOOR) {
-                DrawRectangleLines(px, py, TILE_SIZE, TILE_SIZE, ColorBrightness(color, -0.35f));
-            }
+            if (tile->type == TILE_BREAKING)
+                sprite_draw(atlas, SPRITE_TILE_FLOOR, 0, center);
+            sprite_draw(atlas, tile->sprite.id, tile->sprite.frame, center);
         }
     }
 

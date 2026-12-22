@@ -1,0 +1,45 @@
+#pragma once
+
+#include "raylib.h"
+#include <stdint.h>
+
+#define SPRITE_MAX_FRAMES 8
+
+typedef enum : uint8_t {
+    SPRITE_NONE,
+    SPRITE_BOMB_PULSE,
+    SPRITE_TILE_FLOOR,
+    SPRITE_TILE_FLOOR_SHADOW,
+    SPRITE_TILE_PILLAR,
+    SPRITE_TILE_WALL,
+    SPRITE_TILE_SOFT,
+    SPRITE_TILE_BREAKING,
+    SPRITE_MAX
+} SpriteId;
+
+typedef struct Atlas {
+    Texture2D texture;
+} Atlas;
+
+typedef struct SpriteSheet {
+    int16_t x, y;
+    int16_t width, height;
+    uint8_t frame_count;
+    uint8_t frame_ticks[SPRITE_MAX_FRAMES];
+} SpriteSheet;
+
+typedef struct Sprite {
+    SpriteId id;
+    uint8_t frame;
+    uint8_t timer;
+} Sprite;
+
+Atlas atlas_load();
+
+void atlas_unload(Atlas* atlas);
+
+void sprite_set(Sprite* sprite, SpriteId id);
+
+void sprite_tick(Sprite* sprite);
+
+void sprite_draw(const Atlas* atlas, SpriteId id, uint8_t frame, Vector2 center);

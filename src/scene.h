@@ -2,6 +2,7 @@
 
 #include <stdint.h>
 
+#include "atlas.h"
 #include "entity.h"
 #include "fire.h"
 #include "input.h"
@@ -42,4 +43,4 @@ void scene_destroy_entity(Scene *scene, EntityHandle handle);
 
 void scene_tick(Scene *scene, Input input);
 
-void scene_draw(const Scene *scene);
+void scene_draw(const Scene *scene, const Atlas* atlas);

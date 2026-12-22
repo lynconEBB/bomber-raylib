@@ -1,4 +1,5 @@
 #include "bomb.h"
+#include "atlas.h"
 #include "entity.h"
 #include "fire.h"
 #include "grid.h"
@@ -12,13 +13,17 @@
 
 Entity bomb_create(Vector2Int cell, EntityHandle owner, uint8_t fire_range)
 {
-    return (Entity) {
+    Entity bomb = {
         .kind = ENTITY_BOMB,
         .pos = grid_cell_to_px_center(cell),
+        .flags = ENTITY_FLAG_ANIMATED | ENTITY_FLAG_SPRITE,
         .owner = owner,
         .counter = TICKS_TO_EXPLODE,
         .fire_range = fire_range
     };
+    sprite_set(&bomb.sprite, SPRITE_BOMB_PULSE);
+
+    return bomb;
 }
 
 bool bomb_exists_at(const Scene *scene, Vector2Int cell)
@@ -61,9 +66,9 @@ void bomb_tick(Scene* scene, Entity* bomb)
 
         for (int i = 1; i <= bomb->fire_range; i++) {
             current_cell = Vector2IntAdd(current_cell, dir);
-            TileType tile = tilemap_get(&scene->tilemap, current_cell);
+            TileType tile = tilemap_get_type(&scene->tilemap, current_cell);
 
-            if (tile == TILE_HARD || TILE_BREAKING)
+            if (tile == TILE_HARD || tile == TILE_BREAKING)
                 break;
 
             if (tile == TILE_SOFT) {
