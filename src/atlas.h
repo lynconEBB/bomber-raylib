@@ -14,6 +14,14 @@ typedef enum : uint8_t {
     SPRITE_TILE_WALL,
     SPRITE_TILE_SOFT,
     SPRITE_TILE_BREAKING,
+    SPRITE_PLAYER_IDLE_UP,
+    SPRITE_PLAYER_IDLE_RIGHT,
+    SPRITE_PLAYER_IDLE_DOWN,
+    SPRITE_PLAYER_IDLE_LEFT,
+    SPRITE_PLAYER_WALK_UP,
+    SPRITE_PLAYER_WALK_RIGHT,
+    SPRITE_PLAYER_WALK_DOWN,
+    SPRITE_PLAYER_WALK_LEFT,
     SPRITE_MAX
 } SpriteId;
 
@@ -24,6 +32,7 @@ typedef struct Atlas {
 typedef struct SpriteSheet {
     int16_t x, y;
     int16_t width, height;
+    int8_t offset_y;
     uint8_t frame_count;
     uint8_t frame_ticks[SPRITE_MAX_FRAMES];
 } SpriteSheet;

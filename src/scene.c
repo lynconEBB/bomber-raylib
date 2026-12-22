@@ -172,14 +172,37 @@ void scene_tick(Scene *scene, Input input)
     tick_cleanup(scene);
 }
 
-void scene_draw(const Scene *scene, const Atlas* atlas)
+static bool draws_before(const Entity *first, const Entity *second)
+{
+    int first_layer = (first->kind == ENTITY_PLAYER) ? 1 : 0;
+    int second_layer = (second->kind == ENTITY_PLAYER) ? 1 : 0;
+    if (first_layer != second_layer)
+        return first_layer < second_layer;
+    return first->pos.y < second->pos.y;
+}
+
+void scene_draw(const Scene *scene, const Atlas *atlas)
 {
     if (scene->type == SCENE_ARENA) {
         fire_draw(&scene->fire_grid);
     }
 
+    uint16_t draw_order[SCENE_MAX_ENTITIES];
+    int draw_count = 0;
     for (int index = 1; index < scene->entity_count; index++) {
-        const Entity *entity = &scene->entities[index];
+        if (scene->entities[index].kind == ENTITY_NONE)
+            continue;
+
+        int pos = draw_count++;
+        while (pos > 0 && draws_before(&scene->entities[index], &scene->entities[draw_order[pos - 1]])) {
+            draw_order[pos] = draw_order[pos - 1];
+            pos--;
+        }
+        draw_order[pos] = (uint16_t)index;
+    }
+
+    for (int order_index = 0; order_index < draw_count; order_index++) {
+        const Entity *entity = &scene->entities[draw_order[order_index]];
         if ((entity->flags & ENTITY_FLAG_SPRITE) != 0) {
             sprite_draw(atlas, entity->sprite.id, entity->sprite.frame, entity->pos);
         }

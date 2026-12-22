@@ -5,6 +5,7 @@
 #include <stdint.h>
 #include <stdio.h>
 
+#include "atlas.h"
 #include "bomb.h"
 #include "entity.h"
 #include "fire.h"
@@ -17,12 +18,29 @@
 #define PLAYER_START_SPEED 1.0f
 #define PLAYER_START_BOMBS 4
 #define PLAYER_INITIAL_FIRE_RANGE 2
+
 #define PLAYER_SUBSTEPS 4
 #define PLAYER_STEP_SIZE (1.0f / PLAYER_SUBSTEPS)
 #define PLAYER_DIAGONAL_STEP_COST (PLAYER_STEP_SIZE * 1.41421356f)
 // Pair of (1 nudge + 1 forward) moves sqrt(2)*STEP_SIZE; charging (sqrt(2)-1) keeps 100% speed around corners.
 #define PLAYER_CORNER_NUDGE_COST (PLAYER_STEP_SIZE * 0.41421356f)
-#define PLAYER_CORNER_THRESHOLD 4.0f
+#define PLAYER_CORNER_THRESHOLD 2.0f
+#define DEBUG_DRAW_PLAYER_COLLIDER 1
+
+static const SpriteId PLAYER_SPRITES[PLAYER_STATE_MAX][DIR_MAX] = {
+    [PLAYER_STATE_IDLE] = {
+        [DIR_DOWN]  = SPRITE_PLAYER_IDLE_DOWN,
+        [DIR_UP]    = SPRITE_PLAYER_IDLE_UP,
+        [DIR_LEFT]  = SPRITE_PLAYER_IDLE_LEFT,
+        [DIR_RIGHT] = SPRITE_PLAYER_IDLE_RIGHT,
+    },
+    [PLAYER_STATE_WALK] = {
+        [DIR_DOWN]  = SPRITE_PLAYER_WALK_DOWN,
+        [DIR_UP]    = SPRITE_PLAYER_WALK_UP,
+        [DIR_LEFT]  = SPRITE_PLAYER_WALK_LEFT,
+        [DIR_RIGHT] = SPRITE_PLAYER_WALK_RIGHT,
+    },
+};
 
 typedef struct StepResult {
     int assist;
@@ -31,18 +49,35 @@ typedef struct StepResult {
 
 Entity player_create(Vector2Int cell)
 {
-    return (Entity){
+    Entity player = {
         .kind = ENTITY_PLAYER,
         .pos = grid_cell_to_px_center(cell),
+        .flags = ENTITY_FLAG_ANIMATED | ENTITY_FLAG_SPRITE,
         .max_bombs = PLAYER_START_BOMBS,
         .fire_range = 2
     };
+    sprite_set(&player.sprite, SPRITE_PLAYER_IDLE_DOWN);
+
+    return player;
 }
 
 void player_draw(const Entity *entity)
 {
-    DrawCircleLinesV(entity->pos, PLAYER_BODY_RADIUS, WHITE);
-    DrawRectangleV((Vector2){ entity->pos.x - 1.0f, entity->pos.y - 1.0f }, (Vector2){ 2.0f, 2.0f }, WHITE);
+    if (DEBUG_DRAW_PLAYER_COLLIDER) {
+        DrawCircleLinesV(entity->pos, PLAYER_BODY_RADIUS, WHITE);
+        DrawRectangleV((Vector2){ entity->pos.x - 1.0f, entity->pos.y - 1.0f }, (Vector2){ 2.0f, 2.0f }, WHITE);
+    }
+}
+
+int player_get_bombs_count(const Scene *scene, EntityHandle player)
+{
+    int count = 0;
+    for (int index = 1; index < scene->entity_count; index++) {
+        const Entity *entity = &scene->entities[index];
+        if (entity->kind == ENTITY_BOMB && !entity->pending_destroy && entity_handle_equals(entity->owner, player))
+            count++;
+    }
+    return count;
 }
 
 static int sign(float value)
@@ -124,16 +159,6 @@ static StepResult step_axis(Entity *entity, const Scene *scene, Axis axis, int d
     return (StepResult){ 0 };
 }
 
-int player_get_bombs_count(const Scene *scene, EntityHandle player)
-{
-    int count = 0;
-    for (int index = 1; index < scene->entity_count; index++) {
-        const Entity *entity = &scene->entities[index];
-        if (entity->kind == ENTITY_BOMB && !entity->pending_destroy && entity_handle_equals(entity->owner, player))
-            count++;
-    }
-    return count;
-}
 
 static void spawn_bomb(Scene *scene, Entity *player)
 {
@@ -146,6 +171,35 @@ static void spawn_bomb(Scene *scene, Entity *player)
         return;
 
     scene_spawn_entity(scene, bomb_create(spawn_cell, player_handle, player->fire_range));
+}
+
+static Direction resolve_facing(Direction current, int move_x, int move_y, float dx, float dy)
+{
+    float abs_dx = fabsf(dx);
+    float abs_dy = fabsf(dy);
+
+    if (abs_dx > abs_dy)
+        return (dx > 0.0f) ? DIR_RIGHT : DIR_LEFT;
+    if (abs_dy > abs_dx)
+        return (dy > 0.0f) ? DIR_DOWN : DIR_UP;
+
+    if (dx != 0.0f) {
+        Direction dir_x = (dx > 0.0f) ? DIR_RIGHT : DIR_LEFT;
+        Direction dir_y = (dy > 0.0f) ? DIR_DOWN : DIR_UP;
+        return (current == dir_x || current == dir_y) ? current : dir_x;
+    }
+
+    if (move_x != 0 && move_y == 0)
+        return (move_x > 0) ? DIR_RIGHT : DIR_LEFT;
+    if (move_y != 0 && move_x == 0)
+        return (move_y > 0) ? DIR_DOWN : DIR_UP;
+    if (move_x != 0 && move_y != 0) {
+        Direction dir_x = (move_x > 0) ? DIR_RIGHT : DIR_LEFT;
+        Direction dir_y = (move_y > 0) ? DIR_DOWN : DIR_UP;
+        return (current == dir_x || current == dir_y) ? current : dir_x;
+    }
+
+    return current;
 }
 
 void player_move(Scene *scene, Entity *entity, uint8_t buttons)
@@ -165,9 +219,12 @@ void player_move(Scene *scene, Entity *entity, uint8_t buttons)
 
     if (move[AXIS_X] == 0 && move[AXIS_Y] == 0) {
         entity->move_remainder = 0.0f;
+        entity->state = PLAYER_STATE_IDLE;
+        sprite_set(&entity->sprite, PLAYER_SPRITES[entity->state][entity->facing]);
         return;
     }
 
+    Vector2 start_pos = entity->pos;
     Vector2Int start_cell = grid_px_to_cell(entity->pos);
     Vector2 start_center = grid_cell_to_px_center(start_cell);
     float progress_x = (entity->pos.x - start_center.x) * (float)move[AXIS_X];
@@ -218,4 +275,14 @@ void player_move(Scene *scene, Entity *entity, uint8_t buttons)
     } else if (end_cell.y != start_cell.y && end_cell.x == start_cell.x) {
         entity->last_axis = AXIS_Y;
     }
+
+    entity->state = PLAYER_STATE_WALK;
+    entity->facing = resolve_facing(
+        entity->facing,
+        move[AXIS_X],
+        move[AXIS_Y],
+        entity->pos.x - start_pos.x,
+        entity->pos.y - start_pos.y
+    );
+    sprite_set(&entity->sprite, PLAYER_SPRITES[entity->state][entity->facing]);
 }

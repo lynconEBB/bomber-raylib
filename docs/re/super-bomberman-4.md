@@ -67,7 +67,7 @@ parece aleatória por partida (falta confirmar com várias seeds).
 | Offset | Campo | Status |
 |---|---|---|
 | `+$0B` | estado (1 = parado, 4 = andando) | confirmado |
-| `+$0C` / `+$0D` | frame e timer da animação | confirmado |
+| `+$0C` / `+$0D` | frame e timer da animação (caminhada nível 1: 4 quadros `parado → passo 1 → parado → passo 2` com **12, 8, 12, 8** ticks = ciclo de 40) | confirmado |
 | `+$11` | X fração (1/256 px) | confirmado |
 | `+$12-$13` | X em pixels (posição = 24 bits, 16.8) | confirmado (código `C2:57D4`) |
 | `+$15` | Y fração | confirmado |

@@ -24,6 +24,14 @@ typedef enum : uint8_t {
     AXIS_Y,
 } Axis;
 
+typedef enum : uint8_t {
+    DIR_DOWN,
+    DIR_UP,
+    DIR_LEFT,
+    DIR_RIGHT,
+    DIR_MAX,
+} Direction;
+
 typedef struct EntityHandle {
     uint16_t index;
     uint16_t generation;
@@ -38,6 +46,8 @@ typedef struct Entity {
     float move_remainder;
     Axis last_axis;
     EntityHandle owner;
+    uint8_t state;
+    uint8_t facing;
     uint8_t counter;
     uint8_t max_bombs;
     uint8_t fire_range;

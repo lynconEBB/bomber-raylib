@@ -3,6 +3,7 @@
 #include <stdint.h>
 
 #define SPRITE_PADDING_PX 2
+#define SPRITE_PLAYER_OFFSET -7
 
 static const SpriteSheet SHEETS[SPRITE_MAX] = {
     [SPRITE_BOMB_PULSE] = { 
@@ -42,6 +43,58 @@ static const SpriteSheet SHEETS[SPRITE_MAX] = {
         .frame_count = 6,
         .frame_ticks = {4, 4, 4, 4, 4, 4}
     },
+    [SPRITE_PLAYER_IDLE_UP] = {
+        .x = 0, .y = 136,
+        .width = 32, .height = 32,
+        .offset_y = SPRITE_PLAYER_OFFSET,
+        .frame_count = 1
+    },
+    [SPRITE_PLAYER_IDLE_RIGHT] = {
+        .x = 136, .y = 136,
+        .width = 32, .height = 32,
+        .offset_y = SPRITE_PLAYER_OFFSET,
+        .frame_count = 1
+    },
+    [SPRITE_PLAYER_IDLE_DOWN] = {
+        .x = 272, .y = 136,
+        .width = 32, .height = 32,
+        .offset_y = SPRITE_PLAYER_OFFSET,
+        .frame_count = 1
+    },
+    [SPRITE_PLAYER_IDLE_LEFT] = {
+        .x = 408, .y = 136,
+        .width = 32, .height = 32,
+        .offset_y = SPRITE_PLAYER_OFFSET,
+        .frame_count = 1
+    },
+    [SPRITE_PLAYER_WALK_UP] = {
+        .x = 0, .y = 136,
+        .width = 32, .height = 32,
+        .offset_y = SPRITE_PLAYER_OFFSET,
+        .frame_count = 4,
+        .frame_ticks = {12, 8, 12, 8}
+    },
+    [SPRITE_PLAYER_WALK_RIGHT] = {
+        .x = 136, .y = 136,
+        .width = 32, .height = 32,
+        .offset_y = SPRITE_PLAYER_OFFSET,
+        .frame_count = 4,
+        .frame_ticks = {12, 8, 12, 8}
+    },
+    [SPRITE_PLAYER_WALK_DOWN] = {
+        .x = 272, .y = 136,
+        .width = 32, .height = 32,
+        .offset_y = SPRITE_PLAYER_OFFSET,
+        .frame_count = 4,
+        .frame_ticks = {12, 8, 12, 8}
+    },
+    [SPRITE_PLAYER_WALK_LEFT] = {
+        .x = 408, .y = 136,
+        .width = 32, .height = 32,
+        .offset_y = SPRITE_PLAYER_OFFSET,
+        .frame_count = 4,
+        .frame_ticks = {12, 8, 12, 8}
+    },
 };
 
 Atlas atlas_load()
@@ -66,6 +119,9 @@ void atlas_unload(Atlas* atlas)
 
 void sprite_set(Sprite* sprite, SpriteId id) 
 {
+    if (sprite->id == id)
+        return;
+
     sprite->id = id;
     sprite->frame = 0;
     sprite->timer = 0;
@@ -110,7 +166,7 @@ void sprite_draw(const Atlas* atlas, SpriteId id, uint8_t frame, Vector2 center)
     };
     Rectangle dest = {
         .x = center.x - sheet.width * 0.5f,
-        .y = center.y - sheet.height * 0.5f,
+        .y = center.y - sheet.height * 0.5f + sheet.offset_y,
         .width = (float)sheet.width,
         .height = (float)sheet.height,
     };

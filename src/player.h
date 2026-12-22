@@ -5,7 +5,13 @@
 #include "entity.h"
 #include "scene.h"
 
-#define PLAYER_BODY_RADIUS 7.8f
+#define PLAYER_BODY_RADIUS 7.0f
+
+typedef enum : uint8_t {
+    PLAYER_STATE_IDLE,
+    PLAYER_STATE_WALK,
+    PLAYER_STATE_MAX,
+} PlayerState;
 
 void player_draw(const Entity *entity);
 
