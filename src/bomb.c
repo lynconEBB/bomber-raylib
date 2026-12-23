@@ -47,6 +47,20 @@ static const Vector2Int DIRS[4] = {
     {  1,  0 }, // right
 };
 
+ static const SpriteId FIRE_MID_SPRITES[4] = {
+    SPRITE_FIRE_VERTICAL,
+    SPRITE_FIRE_VERTICAL,
+    SPRITE_FIRE_HORIZONTAL,
+    SPRITE_FIRE_HORIZONTAL,
+};
+
+static const SpriteId FIRE_TIP_SPRITES[4] = {
+    SPRITE_FIRE_TIP_UP,
+    SPRITE_FIRE_TIP_DOWN,
+    SPRITE_FIRE_TIP_LEFT,
+    SPRITE_FIRE_TIP_RIGHT,
+};
+
 void bomb_tick(Scene* scene, Entity* bomb)
 {
     bomb->counter--;
@@ -58,13 +72,13 @@ void bomb_tick(Scene* scene, Entity* bomb)
     scene_destroy_entity(scene, scene_handle_from_entity(scene, bomb));
 
     Vector2Int center_cell = grid_px_to_cell(bomb->pos);
-    fire_ignite_at(&scene->fire_grid, center_cell);
+    fire_ignite_at(&scene->fire_grid, SPRITE_FIRE_CENTER, center_cell);
 
     for(uint8_t i = 0; i < 4; i++) {
         Vector2Int dir = DIRS[i];
         Vector2Int current_cell = center_cell;
 
-        for (int i = 1; i <= bomb->fire_range; i++) {
+        for (int step = 1; step <= bomb->fire_range; step++) {
             current_cell = Vector2IntAdd(current_cell, dir);
             TileType tile = tilemap_get_type(&scene->tilemap, current_cell);
 
@@ -75,10 +89,21 @@ void bomb_tick(Scene* scene, Entity* bomb)
                 tilemap_break_cell(&scene->tilemap, current_cell);
                 break;
             }
+            SpriteId sprite_id = (step == bomb->fire_range) 
+                ? FIRE_TIP_SPRITES[i] 
+                : FIRE_MID_SPRITES[i];
 
-            fire_ignite_at(&scene->fire_grid, current_cell);
-            if (bomb_exists_at(scene, current_cell))
+            if (bomb_exists_at(scene, current_cell)) {
+                fire_ignite_at(&scene->fire_grid, SPRITE_NONE, current_cell);
                 break;
+            }
+            if (fire_is_burning_cell(&scene->fire_grid, current_cell)) {
+                SpriteId existing = fire_get_at(&scene->fire_grid, current_cell).sprite_id;
+                if (existing == SPRITE_FIRE_CENTER || existing == FIRE_MID_SPRITES[i] || existing == FIRE_TIP_SPRITES[i])
+                    break;
+            }
+
+            fire_ignite_at(&scene->fire_grid, sprite_id, current_cell);
         }
     }
 }

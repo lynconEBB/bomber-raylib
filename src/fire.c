@@ -1,20 +1,35 @@
 #include "fire.h"
 
+#include <malloc.h>
 #include <math.h>
 
+#include "atlas.h"
 #include "raylib.h"
+
+static const uint8_t FIRE_STRENGTH[13] = {
+    0, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 0
+};
 
 static bool in_bounds(const FireGrid* fire_grid, Vector2Int cell)
 {
     return cell.x >= 0 && cell.x < fire_grid->width && cell.y >= 0 && cell.y < fire_grid->height;
 }
 
-void fire_ignite_at(FireGrid* fire_grid, Vector2Int cell)
+FireCell fire_get_at(FireGrid* fire_grid, Vector2Int cell)
+{
+    if (!in_bounds(fire_grid, cell)) 
+        return (FireCell){ 0 };
+
+    return fire_grid->cells[cell.y][cell.x];
+}
+
+void fire_ignite_at(FireGrid* fire_grid, SpriteId sprite_id, Vector2Int cell)
 {
     if (!in_bounds(fire_grid, cell))
         return;
 
     fire_grid->cells[cell.y][cell.x].timer = FIRE_TICKS;
+    fire_grid->cells[cell.y][cell.x].sprite_id = sprite_id;
 }
 
 bool fire_is_burning_cell(const FireGrid* fire_grid, Vector2Int cell)
@@ -64,16 +79,19 @@ void fire_tick(FireGrid* fire_grid)
     }
 }
 
-void fire_draw(const FireGrid* fire_grid)
+void fire_draw(const FireGrid* fire_grid, const Atlas* atlas)
 {
     for (int16_t y = 0; y < fire_grid->height; y++) {
         for (int16_t x = 0; x < fire_grid->width; x++) {
-            if (fire_grid->cells[y][x].timer == 0)
+            const FireCell* cell = &fire_grid->cells[y][x];
+            if (cell->timer == 0)
                 continue;
 
-            Rectangle rect = grid_cell_to_rect((Vector2Int){ x, y });
-            DrawLineV((Vector2){ rect.x, rect.y }, (Vector2){ rect.x + rect.width, rect.y + rect.height }, RED);
-            DrawLineV((Vector2){ rect.x + rect.width, rect.y }, (Vector2){ rect.x, rect.y + rect.height }, RED);
+            int step = (FIRE_TICKS - cell->timer) / 2;
+            int frame = FIRE_STRENGTH[step];
+            Vector2 center = grid_cell_to_px_center((Vector2Int){ x,y });
+
+            sprite_draw(atlas, cell->sprite_id, frame, center);
         }
     }
 }

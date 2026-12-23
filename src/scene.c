@@ -183,10 +183,6 @@ static bool draws_before(const Entity *first, const Entity *second)
 
 void scene_draw(const Scene *scene, const Atlas *atlas)
 {
-    if (scene->type == SCENE_ARENA) {
-        fire_draw(&scene->fire_grid);
-    }
-
     uint16_t draw_order[SCENE_MAX_ENTITIES];
     int draw_count = 0;
     for (int index = 1; index < scene->entity_count; index++) {

@@ -95,6 +95,41 @@ static const SpriteSheet SHEETS[SPRITE_MAX] = {
         .frame_count = 4,
         .frame_ticks = {12, 8, 12, 8}
     },
+    [SPRITE_FIRE_CENTER] = {
+        .x = 90, .y = 272,
+        .width = 16, .height = 16,
+        .frame_count = 3
+    },
+    [SPRITE_FIRE_HORIZONTAL] = {
+        .x = 144, .y = 272,
+        .width = 16, .height = 16,
+        .frame_count = 3
+    },
+    [SPRITE_FIRE_VERTICAL] = {
+        .x = 198, .y = 272,
+        .width = 16, .height = 16,
+        .frame_count = 3
+    },
+    [SPRITE_FIRE_TIP_UP] = {
+        .x = 252, .y = 272,
+        .width = 16, .height = 16,
+        .frame_count = 3
+    },
+    [SPRITE_FIRE_TIP_DOWN] = {
+        .x = 306, .y = 272,
+        .width = 16, .height = 16,
+        .frame_count = 3
+    },
+    [SPRITE_FIRE_TIP_LEFT] = {
+        .x = 360, .y = 272,
+        .width = 16, .height = 16,
+        .frame_count = 3
+    },
+    [SPRITE_FIRE_TIP_RIGHT] = {
+        .x = 414, .y = 272,
+        .width = 16, .height = 16,
+        .frame_count = 3
+    },
 };
 
 Atlas atlas_load()
