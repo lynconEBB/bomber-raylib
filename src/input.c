@@ -10,11 +10,13 @@ static void latch_poll(ButtonLatch *latch, uint8_t down)
     latch->since_last_tick |= down;
 }
 
-static uint8_t latch_take(ButtonLatch *latch)
+static ButtonState latch_take(ButtonLatch *latch)
 {
-    uint8_t buttons = latch->since_last_tick;
+    uint8_t current = latch->since_last_tick;
+    uint8_t pressed = current & (uint8_t)(~latch->previous);
+    latch->previous = current;
     latch->since_last_tick = latch->down;
-    return buttons;
+    return (ButtonState){ .down = current, .pressed = pressed };
 }
 
 static uint8_t poll_keyboard(void)
@@ -25,6 +27,7 @@ static uint8_t poll_keyboard(void)
     if (IsKeyDown(KEY_A)) down |= BUTTON_LEFT;
     if (IsKeyDown(KEY_D)) down |= BUTTON_RIGHT;
     if (IsKeyDown(KEY_J)) down |= BUTTON_BOMB;
+    if (IsKeyDown(KEY_ESCAPE)) down |= BUTTON_PAUSE;
     return down;
 }
 
@@ -36,6 +39,7 @@ static uint8_t poll_gamepad(int gamepad)
     if (IsGamepadButtonDown(gamepad, GAMEPAD_BUTTON_LEFT_FACE_LEFT))  down |= BUTTON_LEFT;
     if (IsGamepadButtonDown(gamepad, GAMEPAD_BUTTON_LEFT_FACE_RIGHT)) down |= BUTTON_RIGHT;
     if (IsGamepadButtonDown(gamepad, GAMEPAD_BUTTON_RIGHT_FACE_DOWN)) down |= BUTTON_BOMB;
+    if (IsGamepadButtonDown(gamepad, GAMEPAD_BUTTON_MIDDLE_RIGHT))    down |= BUTTON_PAUSE;
 
     float axis_x = GetGamepadAxisMovement(gamepad, GAMEPAD_AXIS_LEFT_X);
     float axis_y = GetGamepadAxisMovement(gamepad, GAMEPAD_AXIS_LEFT_Y);
@@ -91,10 +95,10 @@ Input input_take(InputBuffer *buffer)
     return input;
 }
 
-uint8_t input_buttons_from_source(Input* input, InputSource source) 
+ButtonState input_buttons_from_source(const Input *input, InputSource source)
 {
     if (source == INPUT_SOURCE_NONE)
-        return 0;
+        return (ButtonState){ 0 };
     if (source == INPUT_SOURCE_KEYBOARD)
         return input->keyboard;
 

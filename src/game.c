@@ -1,29 +1,28 @@
 #include "game.h"
+
 #include "arena.h"
 #include "atlas.h"
-#include "fire.h"
 #include "grid.h"
 #include "input.h"
 #include "maps.h"
+#include "match.h"
 #include "raylib.h"
-#include "tilemap.h"
 #include "viewport.h"
-#include <stdint.h>
 
 static const Color PANEL_COLOR = { 36, 28, 52, 255 };
 
-Game game_create()
+Game game_create(void)
 {
-    return (Game) {
+    return (Game){
         .screen = GAME_SCREEN_SETUP,
-        .config = (MatchConfig) { 
+        .config = {
             .map = &MAP_CLASSIC,
             .player_count = 2,
             .wins_to_win = 3,
             .input_sources = {
                 [0] = INPUT_SOURCE_KEYBOARD,
                 [1] = INPUT_SOURCE_GAMEPAD_0,
-            }
+            },
         },
     };
 }
@@ -40,43 +39,23 @@ static void ensure_grid_target(Game *game, Vector2Int size)
         UnloadRenderTexture(game->grid_target);
 
     game->grid_target = LoadRenderTexture(size.x, size.y);
-    SetTextureFilter(game->grid_target.texture,
-    TEXTURE_FILTER_POINT);
+    SetTextureFilter(game->grid_target.texture, TEXTURE_FILTER_POINT);
 }
 
-void game_start_match(Game* game)
+void game_start_match(Game *game)
 {
     game->screen = GAME_SCREEN_MATCH;
-    game->match = (Match) {
-        .phase = MATCH_PHASE_PLAYING, 
-        .arena = arena_create(game->config.map->text, game->config.player_count),
-    };
-
+    game->match = match_create(&game->config);
     ensure_grid_target(game, arena_pixel_size(&game->match.arena));
 }
 
-void game_tick(Game* game, Input input, Viewport* viewport)
+void game_tick(Game *game, Input input, Viewport *viewport)
 {
-    if (game->screen == GAME_SCREEN_MATCH)
-    {
-        uint8_t player_buttons[GAME_MAX_PLAYERS] = { 0 };
-        for (int i = 0; i < game->config.player_count; i++) {
-            player_buttons[i] = input_buttons_from_source(&input, game->config.input_sources[i]);
-        }
-        arena_tick(&game->match.arena, player_buttons);
+    (void)viewport;
+
+    if (game->screen == GAME_SCREEN_MATCH) {
+        match_tick(&game->match, &game->config, input);
     }
-}
-
-static void draw_match_grid(const Arena *arena, const Atlas *atlas, RenderTexture2D grid_target)
-{
-    if (grid_target.id == 0)
-        return;
-
-    BeginTextureMode(grid_target);
-        ClearBackground(BLANK);
-        tilemap_draw(&arena->tilemap, atlas);
-        fire_draw(&arena->fire_grid, atlas);
-    EndTextureMode();
 }
 
 static void draw_setup(const Game *game, const Viewport *viewport, const Atlas *atlas)
@@ -88,31 +67,10 @@ static void draw_setup(const Game *game, const Viewport *viewport, const Atlas *
     EndMode2D();
 }
 
-static void draw_match(const Game *game, const Viewport *viewport, const Atlas *atlas)
-{
-    const Arena *arena = &game->match.arena;
-    Vector2Int pixel_size = arena_pixel_size(arena);
-    Camera2D arena_camera = viewport_compute_arena_camera(
-        viewport,
-        (Vector2){ (float)pixel_size.x, (float)pixel_size.y }
-    );
-
-    BeginMode2D(arena_camera);
-        // Negative height flips the OpenGL framebuffer vertically.
-        Rectangle source = { 0, 0, (float)game->grid_target.texture.width, -(float)game->grid_target.texture.height };
-        Rectangle dest = { 0, 0, (float)game->grid_target.texture.width, (float)game->grid_target.texture.height };
-        DrawTexturePro(game->grid_target.texture, source, dest, (Vector2){ 0, 0 }, 0.0f, WHITE);
-        arena_draw(arena, atlas);
-    EndMode2D();
-
-    BeginMode2D(viewport->camera);
-    EndMode2D();
-}
-
-void game_draw(const Game* game, const Viewport* viewport, Atlas* atlas)
+void game_draw(const Game *game, const Viewport *viewport, Atlas *atlas)
 {
     if (game->screen == GAME_SCREEN_MATCH) {
-        draw_match_grid(&game->match.arena, atlas, game->grid_target);
+        match_draw_grid(&game->match, atlas, game->grid_target);
     }
 
     BeginDrawing();
@@ -124,7 +82,7 @@ void game_draw(const Game* game, const Viewport* viewport, Atlas* atlas)
             draw_setup(game, viewport, atlas);
             break;
         case GAME_SCREEN_MATCH:
-            draw_match(game, viewport, atlas);
+            match_draw(&game->match, viewport, atlas, game->grid_target);
             break;
         default:
             break;
@@ -134,7 +92,7 @@ void game_draw(const Game* game, const Viewport* viewport, Atlas* atlas)
     EndDrawing();
 }
 
-void game_destroy(Game* game)
+void game_destroy(Game *game)
 {
     if (game->grid_target.id != 0) {
         UnloadRenderTexture(game->grid_target);

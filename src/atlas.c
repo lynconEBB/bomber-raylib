@@ -44,25 +44,25 @@ static const SpriteSheet SHEETS[SPRITE_MAX] = {
         .frame_ticks = {4, 4, 4, 4, 4, 4}
     },
     [SPRITE_PLAYER_IDLE_UP] = {
-        .x = 0, .y = 136,
+        .x = 34, .y = 136,
         .width = 32, .height = 32,
         .offset_y = SPRITE_PLAYER_OFFSET,
         .frame_count = 1
     },
     [SPRITE_PLAYER_IDLE_RIGHT] = {
-        .x = 136, .y = 136,
+        .x = 170, .y = 136,
         .width = 32, .height = 32,
         .offset_y = SPRITE_PLAYER_OFFSET,
         .frame_count = 1
     },
     [SPRITE_PLAYER_IDLE_DOWN] = {
-        .x = 272, .y = 136,
+        .x = 306, .y = 136,
         .width = 32, .height = 32,
         .offset_y = SPRITE_PLAYER_OFFSET,
         .frame_count = 1
     },
     [SPRITE_PLAYER_IDLE_LEFT] = {
-        .x = 408, .y = 136,
+        .x = 442, .y = 136,
         .width = 32, .height = 32,
         .offset_y = SPRITE_PLAYER_OFFSET,
         .frame_count = 1
@@ -94,6 +94,13 @@ static const SpriteSheet SHEETS[SPRITE_MAX] = {
         .offset_y = SPRITE_PLAYER_OFFSET,
         .frame_count = 4,
         .frame_ticks = {12, 8, 12, 8}
+    },
+    [SPRITE_PLAYER_DEATH] = {
+        .x = 408, .y = 204,
+        .width = 32, .height = 32,
+        .offset_y = SPRITE_PLAYER_OFFSET,
+        .frame_count = 4,
+        .frame_ticks = {5, 5, 6, 6}
     },
     [SPRITE_FIRE_CENTER] = {
         .x = 90, .y = 272,

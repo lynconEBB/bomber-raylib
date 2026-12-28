@@ -13,6 +13,7 @@ int main(void)
 {
     SetConfigFlags(FLAG_WINDOW_RESIZABLE);
     InitWindow(INITIAL_WINDOW_WIDTH, INITIAL_WINDOW_HEIGHT, "BomberC");
+    SetExitKey(KEY_NULL);
 
     InputBuffer input = { 0 };
     Atlas atlas = atlas_load();

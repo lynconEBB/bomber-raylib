@@ -15,6 +15,7 @@ typedef enum : uint8_t {
     BUTTON_BOMB  = 1 << 4,
     MOUSE_RIGHT  = 1 << 5,
     MOUSE_LEFT   = 1 << 6,
+    BUTTON_PAUSE = 1 << 7
 } Button;
 
 typedef enum : uint8_t {
@@ -30,9 +31,15 @@ typedef enum : uint8_t {
     INPUT_SOURCE_GAMEPAD_7,
 } InputSource;
 
+typedef struct ButtonState {
+    uint8_t down;
+    uint8_t pressed;
+} ButtonState;
+
 typedef struct ButtonLatch {
     uint8_t down;
     uint8_t since_last_tick;
+    uint8_t previous;
 } ButtonLatch;
 
 typedef struct InputBuffer {
@@ -46,10 +53,10 @@ typedef struct InputBuffer {
 } InputBuffer;
 
 typedef struct Input {
-    uint8_t keyboard;
-    uint8_t gamepads[MAX_GAMEPADS];
+    ButtonState keyboard;
+    ButtonState gamepads[MAX_GAMEPADS];
     bool gamepad_connected[MAX_GAMEPADS];
-    uint8_t mouse_buttons;
+    ButtonState mouse_buttons;
     Vector2 mouse_pos;
 } Input;
 
@@ -57,4 +64,4 @@ void input_poll(InputBuffer *buffer, const Viewport *viewport);
 
 Input input_take(InputBuffer *buffer);
 
-uint8_t input_buttons_from_source(Input* input, InputSource source);
+ButtonState input_buttons_from_source(const Input *input, InputSource source);

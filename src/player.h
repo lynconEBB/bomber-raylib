@@ -11,6 +11,7 @@ typedef enum : uint8_t {
     PLAYER_STATE_IDLE,
     PLAYER_STATE_WALK,
     PLAYER_STATE_MAX,
+    PLAYER_STATE_DYING
 } PlayerState;
 
 void player_draw(const Entity *entity);

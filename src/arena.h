@@ -6,7 +6,6 @@
 #include "entity.h"
 #include "fire.h"
 #include "grid.h"
-#include "input.h"
 #include "raylib.h"
 #include "tilemap.h"
 
@@ -34,6 +33,8 @@ EntityHandle arena_create_handle(const Arena *arena, int index);
 EntityHandle arena_handle_from_entity(const Arena *arena, const Entity *entity);
 
 void arena_destroy_entity(Arena *arena, EntityHandle handle);
+
+int arena_count_alive_players(const Arena* arena, int8_t* last_alive);
 
 Vector2Int arena_pixel_size(const Arena* arena);
 

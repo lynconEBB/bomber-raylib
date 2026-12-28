@@ -205,8 +205,17 @@ static Direction resolve_facing(Direction current, int move_x, int move_y, float
 
 void player_move(Arena *arena, Entity *entity, uint8_t buttons)
 {
+    if (entity->state == PLAYER_STATE_DYING) {
+        entity->counter--;
+        if (entity->counter == 0) 
+            arena_destroy_entity(arena, arena_handle_from_entity(arena, entity));
+        return;
+    }
+
     if (fire_is_burning_circle(&arena->fire_grid, entity->pos, PLAYER_BODY_RADIUS)) {
-        arena_destroy_entity(arena, arena_handle_from_entity(arena, entity));
+        entity->counter = 21;
+        entity->state = PLAYER_STATE_DYING;
+        sprite_set(&entity->sprite, SPRITE_PLAYER_DEATH);
         return;
     }
 

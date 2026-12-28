@@ -14,6 +14,7 @@ FetchContent_MakeAvailable(raylib)
 add_executable(bomber
     src/main.c
     src/game.c
+    src/match.c
     src/grid.c
     src/tilemap.c
     src/maps.c

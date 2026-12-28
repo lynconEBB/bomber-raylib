@@ -164,6 +164,24 @@ Vector2Int arena_pixel_size(const Arena* arena)
     };
 }
 
+int arena_count_alive_players(const Arena* arena, int8_t* last_alive)
+{
+    int count = 0;
+    int8_t found = -1;
+    for (int i = 0; i < arena->entity_count; i++) {
+        const Entity* entity = &arena->entities[i];
+        if (entity->kind == ENTITY_PLAYER && !entity->pending_destroy && entity->state != PLAYER_STATE_DYING) {
+            count++;
+            found = entity->player_index;
+        }
+    }
+
+    if (last_alive != NULL) 
+        *last_alive = found;
+
+    return count;
+}
+
 void arena_tick(Arena *arena, const uint8_t* player_buttons)
 {
     fire_tick(&arena->fire_grid);
