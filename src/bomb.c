@@ -4,7 +4,7 @@
 #include "fire.h"
 #include "grid.h"
 #include "raylib.h"
-#include "scene.h"
+#include "arena.h"
 #include "tilemap.h"
 #include <stdint.h>
 
@@ -26,10 +26,10 @@ Entity bomb_create(Vector2Int cell, EntityHandle owner, uint8_t fire_range)
     return bomb;
 }
 
-bool bomb_exists_at(const Scene *scene, Vector2Int cell)
+bool bomb_exists_at(const Arena *arena, Vector2Int cell)
 {
-    for (int index = 1; index < scene->entity_count; index++) {
-        const Entity *entity = &scene->entities[index];
+    for (int index = 1; index < arena->entity_count; index++) {
+        const Entity *entity = &arena->entities[index];
         if (entity->kind != ENTITY_BOMB || entity->pending_destroy)
             continue;
 
@@ -61,49 +61,49 @@ static const SpriteId FIRE_TIP_SPRITES[4] = {
     SPRITE_FIRE_TIP_RIGHT,
 };
 
-void bomb_tick(Scene* scene, Entity* bomb)
+void bomb_tick(Arena *arena, Entity *bomb)
 {
     bomb->counter--;
-    if (bomb->counter > TICKS_CHAIN && fire_is_burning_cell(&scene->fire_grid, grid_px_to_cell(bomb->pos)))
+    if (bomb->counter > TICKS_CHAIN && fire_is_burning_cell(&arena->fire_grid, grid_px_to_cell(bomb->pos)))
         bomb->counter = TICKS_CHAIN;
     if (bomb->counter != 0)
         return;
 
-    scene_destroy_entity(scene, scene_handle_from_entity(scene, bomb));
+    arena_destroy_entity(arena, arena_handle_from_entity(arena, bomb));
 
     Vector2Int center_cell = grid_px_to_cell(bomb->pos);
-    fire_ignite_at(&scene->fire_grid, SPRITE_FIRE_CENTER, center_cell);
+    fire_ignite_at(&arena->fire_grid, SPRITE_FIRE_CENTER, center_cell);
 
-    for(uint8_t i = 0; i < 4; i++) {
-        Vector2Int dir = DIRS[i];
+    for (uint8_t dir_index = 0; dir_index < 4; dir_index++) {
+        Vector2Int dir = DIRS[dir_index];
         Vector2Int current_cell = center_cell;
 
         for (int step = 1; step <= bomb->fire_range; step++) {
             current_cell = Vector2IntAdd(current_cell, dir);
-            TileType tile = tilemap_get_type(&scene->tilemap, current_cell);
+            TileType tile = tilemap_get_type(&arena->tilemap, current_cell);
 
             if (tile == TILE_HARD || tile == TILE_BREAKING)
                 break;
 
             if (tile == TILE_SOFT) {
-                tilemap_break_cell(&scene->tilemap, current_cell);
+                tilemap_break_cell(&arena->tilemap, current_cell);
                 break;
             }
-            SpriteId sprite_id = (step == bomb->fire_range) 
-                ? FIRE_TIP_SPRITES[i] 
-                : FIRE_MID_SPRITES[i];
+            SpriteId sprite_id = (step == bomb->fire_range)
+                ? FIRE_TIP_SPRITES[dir_index]
+                : FIRE_MID_SPRITES[dir_index];
 
-            if (bomb_exists_at(scene, current_cell)) {
-                fire_ignite_at(&scene->fire_grid, SPRITE_NONE, current_cell);
+            if (bomb_exists_at(arena, current_cell)) {
+                fire_ignite_at(&arena->fire_grid, SPRITE_NONE, current_cell);
                 break;
             }
-            if (fire_is_burning_cell(&scene->fire_grid, current_cell)) {
-                SpriteId existing = fire_get_at(&scene->fire_grid, current_cell).sprite_id;
-                if (existing == SPRITE_FIRE_CENTER || existing == FIRE_MID_SPRITES[i] || existing == FIRE_TIP_SPRITES[i])
+            if (fire_is_burning_cell(&arena->fire_grid, current_cell)) {
+                SpriteId existing = fire_get_at(&arena->fire_grid, current_cell).sprite_id;
+                if (existing == SPRITE_FIRE_CENTER || existing == FIRE_MID_SPRITES[dir_index] || existing == FIRE_TIP_SPRITES[dir_index])
                     break;
             }
 
-            fire_ignite_at(&scene->fire_grid, sprite_id, current_cell);
+            fire_ignite_at(&arena->fire_grid, sprite_id, current_cell);
         }
     }
 }

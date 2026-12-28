@@ -3,7 +3,7 @@
 #include <stdint.h>
 
 #include "entity.h"
-#include "scene.h"
+#include "arena.h"
 
 #define PLAYER_BODY_RADIUS 7.0f
 
@@ -15,8 +15,8 @@ typedef enum : uint8_t {
 
 void player_draw(const Entity *entity);
 
-void player_move(Scene *scene, Entity *entity, uint8_t buttons);
+void player_move(Arena *arena, Entity *entity, uint8_t buttons);
 
-Entity player_create(Vector2Int cell);
+Entity player_create(Vector2Int cell, uint8_t index);
 
-int player_get_bombs_count(const Scene *scene, EntityHandle player);
+int player_get_bombs_count(const Arena *arena, EntityHandle player);

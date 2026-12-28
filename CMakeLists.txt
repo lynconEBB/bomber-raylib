@@ -13,18 +13,20 @@ FetchContent_MakeAvailable(raylib)
 
 add_executable(bomber
     src/main.c
+    src/game.c
     src/grid.c
     src/tilemap.c
     src/maps.c
     src/input.c
     src/entity.c
     src/player.c
-    src/scene.c
+    src/arena.c
     src/bomb.c
     src/viewport.c
     src/fire.c
     src/atlas.c
 )
+target_compile_definitions(raylib PUBLIC MAX_GAMEPADS=8)
 target_link_libraries(bomber PRIVATE raylib)
 
 add_custom_command(TARGET bomber POST_BUILD

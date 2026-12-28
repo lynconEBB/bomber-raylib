@@ -1,7 +1,6 @@
 #include "viewport.h"
 
-#include "scene.h"
-#include "tilemap.h"
+#include "raylib.h"
 
 static Rectangle fit_rect(float content_width, float content_height, Rectangle bounds)
 {
@@ -17,24 +16,34 @@ static Rectangle fit_rect(float content_width, float content_height, Rectangle b
     return (Rectangle){ x, y, width, height };
 }
 
-Viewport viewport_compute(const Scene *scene)
+Viewport viewport_compute()
 {
     Rectangle window = { 0, 0, (float)GetScreenWidth(), (float)GetScreenHeight() };
     Rectangle screen = fit_rect(VIRTUAL_WIDTH, VIRTUAL_HEIGHT, window);
-
     float zoom = screen.width / VIRTUAL_WIDTH;
-    float arena_width = (float)(scene->tilemap.width * TILE_SIZE);
-    float arena_height = (float)(scene->tilemap.height * TILE_SIZE);
-    float arena_x = (VIRTUAL_WIDTH - arena_width) * 0.5f;
-    float arena_y = (VIRTUAL_HEIGHT - arena_height) * 0.5f;
 
-    return (Viewport){
+    return (Viewport) {
         .screen = screen,
         .camera = {
-            .offset = { screen.x + arena_x * zoom, screen.y + arena_y * zoom },
+            .offset = { screen.x, screen.y },
             .target = { 0, 0 },
             .zoom = zoom,
-        },
+        }
     };
 }
 
+Camera2D viewport_compute_arena_camera(const Viewport* viewport, Vector2 arena_size)
+{
+    float arena_width = arena_size.x;
+    float arena_height = arena_size.y;
+    float arena_x = (VIRTUAL_WIDTH - arena_width) * 0.5f;
+    float arena_y = (VIRTUAL_HEIGHT - arena_height) * 0.5f;
+
+    float zoom = viewport->screen.width / VIRTUAL_WIDTH;
+
+    return (Camera2D) {
+        .offset = { viewport->screen.x + arena_x * zoom, viewport->screen.y + arena_y * zoom },
+        .target = { 0, 0 },
+        .zoom = zoom,
+    };
+}

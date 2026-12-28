@@ -41,6 +41,7 @@ typedef struct Entity {
     EntityKind kind;
     uint32_t flags;
     bool pending_destroy;
+    uint8_t player_index;
 
     Vector2 pos;
     float move_remainder;
